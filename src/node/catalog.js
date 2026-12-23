@@ -15,7 +15,11 @@ const FRESH_MS = 60 * 1000;
 const TRIES = 3; // the newest conversation can be empty
 const ABOUT_FILES = ['README.md', 'SPEC.md', 'PLAN.md', 'NOTES.md', 'AGENTS.md', 'CLAUDE.md'];
 // Folders of tools and headless workers, not of a person's projects.
-const WORK_RE = /^(\/private)?\/(tmp|var)\/|[\\/](Temp|Library|AppData)[\\/]|[\\/]\.[^\\/]+([\\/]|$)/i;
+const IGNORE = {
+  folder: /^(\/private)?\/(tmp|var)\/|[\\/](Temp|Library|AppData)[\\/]|[\\/]\.[^\\/]+([\\/]|$)/i,
+  // The same, as Claude and Pi spell folders in their session directories.
+  sessions: /^-+(private-)?(tmp|var)-|-Library-|--(claude|codex)/,
+};
 
 const plain = (text, max) => {
   const flat = String(text || '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/^\s*\|.*$/gm, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -45,7 +49,7 @@ async function describe(root, notesDir) {
   return '';
 }
 
-function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 * DAY, notesDir = '', now = Date.now } = {}) {
+function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 * DAY, notesDir = '', now = Date.now, ignore = IGNORE } = {}) {
   const heads = new Map(); // conversation file -> its folder
   const cards = new Map(); // folder -> { stamp, last }
   let running = null;
@@ -58,7 +62,7 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
 
   // The newest conversations of each folder below an agent's session directory.
   async function newestPerFolder(base, vendor) {
-    const dirs = (await fs.readdir(base).catch(() => [])).filter((d) => !/^-+(private-)?(tmp|var)-|-Library-|--(claude|codex)/.test(d));
+    const dirs = (await fs.readdir(base).catch(() => [])).filter((d) => !ignore.sessions.test(d));
     return (await Promise.all(dirs.map(async (dir) => {
       const files = [];
       for (const name of (await fs.readdir(path.join(base, dir)).catch(() => [])).filter((f) => f.endsWith('.jsonl'))) {
@@ -96,7 +100,7 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
       newestPerFolder(path.join(home, '.claude', 'projects'), 'claude'),
       newestPerFolder(path.join(home, '.pi', 'agent', 'sessions'), 'llh'),
       codexThreads(),
-    ])).flat().filter((t) => t.cwd && !WORK_RE.test(t.cwd));
+    ])).flat().filter((t) => t.cwd && !ignore.folder.test(t.cwd));
 
     const byRoot = new Map();
     for (const talk of talks) {
@@ -137,4 +141,4 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
   return { refresh };
 }
 
-module.exports = { createCatalog, firstParagraph };
+module.exports = { createCatalog, firstParagraph, IGNORE };

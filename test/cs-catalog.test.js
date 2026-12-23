@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const { createCatalog, firstParagraph } = require('../src/node/catalog');
+const { createCatalog, firstParagraph, IGNORE } = require('../src/node/catalog');
 const { createProjects } = require('../src/node/projects');
 const { openStore } = require('../src/node/store');
 
@@ -14,8 +14,7 @@ const NOW = Date.parse('2026-12-23T08:00:00Z');
 const DAY = 24 * 3600 * 1000;
 
 test('every project an agent worked in keeps a card, also after its conversation is deleted', async (t) => {
-  // Outside the system temp folder, which the catalog ignores.
-  const tmp = fs.mkdtempSync(path.join(__dirname, 'cat-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-catalog-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const home = path.join(tmp, 'home');
   const work = path.join(tmp, 'work');
@@ -43,7 +42,7 @@ test('every project an agent worked in keeps a card, also after its conversation
   db.close();
 
   const projects = createProjects({ store: openStore(path.join(tmp, 'store')), node: 'mac' });
-  const scan = () => createCatalog({ projects, home, since: NOW - 9 * DAY, notesDir: path.join(tmp, 'notes'), now: () => NOW }).refresh();
+  const scan = () => createCatalog({ projects, home, since: NOW - 9 * DAY, notesDir: path.join(tmp, 'notes'), now: () => NOW, ignore: { folder: /[\\/]\.cache[\\/]/, sessions: /--cache-/ } }).refresh();
   await scan();
   const byName = () => Object.fromEntries(projects.list().map((p) => [p.name, p.card]));
   assert.deepEqual(Object.keys(byName()).sort(), ['app', 'headless', 'work']);
@@ -57,6 +56,11 @@ test('every project an agent worked in keeps a card, also after its conversation
   write(path.join(tmp, 'notes', 'app.md'), '---\ntitle: App\ndescription: "Sticker maker"\n---\n');
   await scan();
   assert.deepEqual(byName().app, { ...expected, about: 'Sticker maker' });
+});
+
+test('folders of tools and headless workers are ignored', () => {
+  for (const f of ['/private/tmp/a', '/var/folders/x', '/Users/me/Library/Caches/a', '/Users/me/.claude-mem/x', 'C:\\Users\\me\\AppData\\Local\\Temp\\a']) assert.ok(IGNORE.folder.test(f), f);
+  for (const f of ['/Users/me/work/app', '/Users/me/tmp-tools', 'C:\\work\\library']) assert.ok(!IGNORE.folder.test(f), f);
 });
 
 test('the description skips headings, link lists and text that tools insert', () => {
