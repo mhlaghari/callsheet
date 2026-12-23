@@ -1,0 +1,20 @@
+{
+  "name": "callsheet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One window for every coding agent: Claude Code, Codex, Antigravity, OpenCode and LLH",
+  "main": "src/main/app.js",
+  "scripts": {
+    "test": "node --test test/",
+    "start": "electron .",
+    "dist:mac": "node packaging/build.cjs mac",
+    "dist:win": "node packaging/build.cjs win"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "electron": "45.7.0"
+  },
+  "license": "MIT",
+  "repository": "github:mhlaghari/callsheet"
+}
