@@ -121,7 +121,8 @@ On Windows you can reply to sessions in herdr-core, and to Claude sessions in
 an ordinary terminal. For those, Callsheet types into that terminal with a
 small Python helper (`src/node/windows_console.py`). The same checks and the
 same warning about drafts apply. A terminal opened as administrator refuses.
-**This is new and not yet tested on Windows.**
+Sessions that Remote Control started without a terminal stay read-only: reply
+to those in the Claude app.
 
 **Continue in a copy** forks the conversation into a new terminal and leaves
 the original alone. Paired devices can read these transcripts too.

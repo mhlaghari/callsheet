@@ -4,8 +4,10 @@ The state of the project for the next session. Keep it short and current.
 
 ## 2026-12-25: reply to Claude in an ordinary Windows terminal
 
-On the test branch `feat/windows-reply`. **Not yet run on Windows.** Unit tests
-pass on a Mac.
+Tested on Windows 11 with throwaway sessions: a one-line reply, a reply with
+line breaks, a permission question and its refusal of a new message. Not tested:
+a picture, the choice keys pressed from the window, a reply from a linked
+computer.
 
 - `src/node/adapters/console.js` gives Claude sessions in a normal Windows
   terminal a reply box, and the choice keys for an open question. It runs
@@ -17,9 +19,15 @@ pass on a Mac.
 - A turn that is over while a background command still runs now shows as idle.
   `claude agents --json` calls it busy; the session file says `shell`.
 
-To test on Windows, with a throwaway session only: a one-line reply, a reply
-with line breaks, a permission question, and a session in Windows Terminal as
-well as in the old console window. If security software blocks the helper, stop.
+Known limits:
+
+- Sessions that `claude remote-control` starts run with `--print` and have no
+  terminal. They cannot get a reply this way.
+- Claude background sessions (`kind: "bg"`) have a hidden terminal, held by a
+  `--bg-pty-host` process. They are read-only now. The same helper may work.
+- A send during an open question returns `unsupported`, not `dialog_open`.
+- After a cancelled question the session showed as waiting for about 14 seconds.
+- Emoji in the screen text show as a replacement character.
 
 ## 2026-12-25: pictures, copy, links and a new look
 
@@ -106,4 +114,5 @@ cmux.
 Callsheet moved here from `stuntman` (branch `feat/callsheet`, folder
 `stunterm/`) on 2026-12-23, without its history. New work goes here.
 
-Next: try this on Windows, then problem 1 (Move to Callsheet).
+Next: replies to Claude background sessions on Windows, then problem 1 (Move to
+Callsheet).
