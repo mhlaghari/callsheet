@@ -117,6 +117,12 @@ it. It first checks that the agent is still running there. If it is not,
 nothing is sent. A half-typed draft in the panel may be sent along with your
 message, so clear it first. Sessions in other terminal apps are read-only.
 
+On Windows you can reply to sessions in herdr-core, and to Claude sessions in
+an ordinary terminal. For those, Callsheet types into that terminal with a
+small Python helper (`src/node/windows_console.py`). The same checks and the
+same warning about drafts apply. A terminal opened as administrator refuses.
+**This is new and not yet tested on Windows.**
+
 **Continue in a copy** forks the conversation into a new terminal and leaves
 the original alone. Paired devices can read these transcripts too.
 

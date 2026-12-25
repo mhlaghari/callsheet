@@ -102,7 +102,6 @@ function create({
       if (!row || typeof row !== 'object') continue;
       const rawId = row.sessionId || row.pid;
       if (rawId == null || rawId === '') continue;
-      const { state, needs } = mapStatus(row, ts);
       const cwd = String(row.cwd || '');
       if (/[\\/]\.claude-mem[\\/]/.test(cwd)) continue; // plugin's own background session
       const id = String(rawId);
@@ -110,6 +109,9 @@ function create({
       if (!file && (file = await findTranscript(home, id, cwd))) files.set(id, file);
       let updatedAt = Number.isFinite(row.startedAt) ? row.startedAt : ts;
       const record = await ownRecord(home, row.pid, id);
+      // "shell": the turn is over and only a background command still runs. The CLI calls that busy.
+      const { state, needs } = mapStatus(record.status === 'shell' ? { status: 'idle' } : row, ts);
+      const inConsole = platform === 'win32' && record.entrypoint === 'cli' && Number.isInteger(row.startedAt);
       // Claude also writes to idle transcripts, so a file's date is only the fallback.
       if (Number.isFinite(record.statusUpdatedAt)) updatedAt = record.statusUpdatedAt;
       else if (file) updatedAt = await fs.promises.stat(file).then((s) => Math.round(s.mtimeMs), () => updatedAt);
@@ -123,7 +125,8 @@ function create({
           state,
           needs,
           caps: { read: true, send: false, approve: false },
-          carrier: panels.has(row.pid) ? { kind: 'cmux', id: panels.get(row.pid) } : null,
+          carrier: panels.has(row.pid) ? { kind: 'cmux', id: panels.get(row.pid) }
+            : inConsole ? { kind: 'console', id: `${row.pid}@${row.startedAt}` } : null,
           pid: Number.isInteger(row.pid) ? row.pid : null,
           ports: [],
           remote: Boolean(record.bridgeSessionId),

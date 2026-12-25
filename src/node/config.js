@@ -8,6 +8,7 @@ const DEFAULT_ADAPTERS = Object.freeze([
   'claude-agents',
   'tmux',
   'cmux',
+  'console',
   'llh',
   'opencode',
   'agy',

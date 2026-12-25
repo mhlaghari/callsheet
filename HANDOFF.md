@@ -2,6 +2,25 @@
 
 The state of the project for the next session. Keep it short and current.
 
+## 2026-12-25: reply to Claude in an ordinary Windows terminal
+
+On the test branch `feat/windows-reply`. **Not yet run on Windows.** Unit tests
+pass on a Mac.
+
+- `src/node/adapters/console.js` gives Claude sessions in a normal Windows
+  terminal a reply box, and the choice keys for an open question. It runs
+  `src/node/windows_console.py`, which attaches to the console of that one
+  process and writes key events (a bracketed paste, then Enter).
+- Before it types it checks that Claude's session file exists and has no open
+  question, and that the process is still Claude and not a later process with
+  the same number.
+- A turn that is over while a background command still runs now shows as idle.
+  `claude agents --json` calls it busy; the session file says `shell`.
+
+To test on Windows, with a throwaway session only: a one-line reply, a reply
+with line breaks, a permission question, and a session in Windows Terminal as
+well as in the old console window. If security software blocks the helper, stop.
+
 ## 2026-12-25: pictures, copy, links and a new look
 
 Checked in a real window on a Mac with simulated

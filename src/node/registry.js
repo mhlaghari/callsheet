@@ -10,6 +10,9 @@ const KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'y', 'n', 'en
 // The same question gives the same mark. Timers and spinners do not change it.
 const screenMark = (text) => createHash('sha1').update(String(text).replace(/[^A-Za-z]+/g, '')).digest('hex');
 
+// Terminals that Callsheet can read and press keys in.
+const TERMINALS = ['hc', 'cmux', 'console'];
+
 const STATE_RANK = Object.freeze({ needs_you: 0, working: 1, idle: 2, done: 3, error: 4, unknown: 5 });
 
 function parseId(id) {
@@ -175,7 +178,7 @@ function createRegistry({ node, adapters = [], bus = null, now = Date.now, stale
       const exists = K.carrierOnly === true || listedKeys.has(key);
       if (exists && (samePid || ts - session.updatedAt <= staleCarrierHideMs)) {
         nextCarrierBinding.set(session.id, { adapter: K, localId: X });
-        if (K.caps.send) session.caps.send = !(session.state === 'needs_you' && ['hc', 'cmux'].includes(K.name));
+        if (K.caps.send) session.caps.send = !(session.state === 'needs_you' && TERMINALS.includes(K.name));
         if (K.caps.read) session.caps.read = true;
         hiddenCarrierKeys.add(key);
       }
@@ -309,7 +312,7 @@ function createRegistry({ node, adapters = [], bus = null, now = Date.now, stale
     if (!session.caps.send) throw makeError('unsupported', 'send unsupported', 409);
     dirty = true;
     if (carrier && carrier.adapter.caps.send) {
-      if (carrier.adapter.name === 'cmux') return carrier.adapter.send(carrier.localId, text, { pid: session.pid });
+      if (['cmux', 'console'].includes(carrier.adapter.name)) return carrier.adapter.send(carrier.localId, text, { pid: session.pid });
       const singleLine = String(text == null ? '' : text).replace(/[\r\n]+/g, ' ').trim();
       return carrier.adapter.send(carrier.localId, singleLine);
     }

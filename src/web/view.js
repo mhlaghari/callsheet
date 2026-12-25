@@ -194,7 +194,7 @@
 
   // Waiting in a terminal that this app can read and press keys in. An agent
   // that has not reported a state yet is often at a question of its own.
-  const hasScreen = (s) => Boolean(s && !s.caps?.approve && (s.state === 'needs_you' ? s.adapter === 'hc' || ['hc', 'cmux'].includes(s.carrier?.kind)
+  const hasScreen = (s) => Boolean(s && !s.caps?.approve && (s.state === 'needs_you' ? s.adapter === 'hc' || ['hc', 'cmux', 'console'].includes(s.carrier?.kind)
     : s.state === 'unknown' && s.adapter === 'hc' && vendorKey(s.vendor) !== 'other'));
 
   // Claude and Codex can branch a saved conversation, which leaves the original untouched.
