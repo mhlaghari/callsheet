@@ -148,6 +148,10 @@
     still_running: 'Not moved. Claude did not close within 10 seconds. Check its terminal.',
     move_unfinished: 'The session was closed but did not open here. Find it in Search and choose Resume.',
     stale: 'That request was already answered.',
+    bad_picture: 'That file is not a picture. Use PNG, JPEG, GIF or WebP.',
+    too_large: 'That file is too large.',
+    forbidden_path: 'Not opened. That file is outside this project.',
+    copy_failed: 'Not copied. The browser did not allow it.',
     not_found: 'That is no longer available.',
     blocked_needs_approval: 'Answer the open request in the terminal first.',
   };
@@ -346,6 +350,9 @@
     return `<details class="tools${live ? ' tools-live' : ''}" data-key="tools-${esc(tools[0].ts)}"><summary>${label}${failed ? `<span class="tools-failed">${failed} failed</span>` : ''}</summary><ul>${rows}</ul></details>`;
   }
 
+  // A picture goes to the agent as the path of a file.
+  const PICTURE_RE = /\S*[\\/]pictures[\\/]picture-[0-9a-f]{16}\.(?:png|jpg|gif|webp)/g;
+
   function renderMessages(st, sel) {
     const asking = hasScreen(sel);
     const list = (Array.isArray(st.messages) ? st.messages : []).filter((m) => !(asking && m.role === 'screen'));
@@ -362,11 +369,11 @@
       const r = m.role === 'user' || m.role === 'screen' ? m.role : 'assistant';
       const text = m.text || m.content || '';
       const who = r === 'user' ? 'You' : (r === 'screen' ? 'Terminal' : (VENDORS[vendorKey(sel.vendor)] || 'Agent'));
-      const body = r === 'assistant' && mdLib ? `<div class="msg-body md-doc">${mdLib.renderMarkdown(text)}</div>` : `<div class="msg-body">${esc(text)}</div>`;
-      out.push(`<article class="msg msg-${r}" data-key="${r}-${esc(m.ts)}"><div class="msg-meta"><span>${esc(who)}</span><span>${esc(formatMsgTs(m.ts))}</span></div>${body}</article>`);
+      const body = r === 'assistant' && mdLib ? `<div class="msg-body md-doc">${mdLib.renderMarkdown(text)}</div>` : `<div class="msg-body">${esc(r === 'user' ? text.replace(PICTURE_RE, '[Picture]') : text)}</div>`;
+      out.push(`<article class="msg msg-${r}" data-key="${r}-${esc(m.ts)}"><div class="msg-meta"><span>${esc(who)}</span><span>${esc(formatMsgTs(m.ts))}</span><button type="button" class="copy" data-action="copy-msg" data-id="${esc(m.ts)}" data-val="${esc(m.role || '')}">Copy</button></div>${body}</article>`);
     }
     if (st.pending && st.pending.id === sel.id) {
-      out.push(`<article class="msg msg-user msg-pending"><div class="msg-meta"><span>You</span><span>Sending</span></div><div class="msg-body">${esc(st.pending.text)}</div></article>`);
+      out.push(`<article class="msg msg-user msg-pending"><div class="msg-meta"><span>You</span><span>Sending</span></div><div class="msg-body">${esc([st.pending.text, st.pending.pictures ? `${st.pending.pictures} picture${st.pending.pictures === 1 ? '' : 's'}` : ''].filter(Boolean).join('\n'))}</div></article>`);
     }
     if (!out.length && !asking) {
       out.push(`<div class="empty">${sel.caps && sel.caps.read === false ? 'This agent does not share its conversation.'
@@ -449,9 +456,9 @@
     const urgent = ny.length ? `<section class="group group-urgent" data-key="needs"><div class="group-label urgent"><span>Needs You (${ny.length})</span><button type="button" class="next-need" data-action="next-need" title="Next request (${esc(st.mod || '⌘')}⇧U)">Next</button></div>${ny.map((s) => row(s, projectOf(s, st.projects).name, true)).join('')}</section>` : '';
     const waiting = turn.length ? `<section class="group" data-key="turn"><div class="group-label turn"><span>Your turn (${turn.length})</span><button type="button" class="next-need" data-action="seen-all" title="Move these back to their projects">Clear</button></div>${turn.map((s) => row(s, projectOf(s, st.projects).name, true)).join('')}</section>` : '';
 
-    return `<aside class="d-sidebar"><div class="d-side-head">` +
+    return `<aside class="d-sidebar"><div class="d-side-head"><div class="side-title">` +
       (st.wide ? '<strong class="wordmark">CALLSHEET</strong>' : '') +
-      (local ? `<button type="button" class="btn btn-primary new-session" data-action="new-session" title="${esc(st.mod || '⌘')}N">New session</button>` : '') +
+      (local ? `<button type="button" class="btn btn-primary new-session" data-action="new-session" title="${esc(st.mod || '⌘')}N">New session</button>` : '') + '</div>' +
       (st.wide ? `<button type="button" class="side-search" data-action="palette-open"><span>Search</span><kbd>${esc(st.shortcut || '⌘K')}</kbd></button>` +
         `<button type="button" class="side-projects${st.tab === 'projects' ? ' active' : ''}" data-action="tab" data-val="projects"><span>All projects</span><small>${(st.projects || []).filter((p) => !p.card?.holds).length || ''}</small></button>` : '') +
       (st.focus ? `<button type="button" class="focus-exit" data-action="focus" title="Show all sessions">Only ${esc(st.focus.name)} <span>Show all</span></button>` : '') +
@@ -514,7 +521,7 @@
       const content = st.activeDoc.content || '';
       const html = mdLib ? mdLib.renderMarkdown(content) : esc(content);
       return `<section class="d-main" data-key="${esc(st.activeDoc.path)}"><div class="d-main-head"><button type="button" class="btn btn-sm" data-action="open-doc" data-id="" data-val="">‹ All docs</button><div class="d-main-path">${esc(baseName(st.activeDoc.path))}</div></div>` +
-        `<div class="d-main-scroll"><article class="md-doc">${html || '<p>This document is empty.</p>'}</article></div></section>`;
+        `<div class="d-main-scroll"><article class="md-doc" data-doc="${esc(st.activeDoc.path)}">${html || '<p>This document is empty.</p>'}</article></div></section>`;
     }
     const list = (Array.isArray(st.docsList) ? st.docsList : []).map((d) => {
       const p = typeof d === 'string' ? d : (d.path || d.relPath || d.label || '');

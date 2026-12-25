@@ -33,6 +33,9 @@ sidebar.appendChild(sidebarHead);
 const sidebarList = document.createElement('div');
 sidebarList.id = 'sidebar-list';
 sidebar.appendChild(sidebarList);
+const sidebarGrip = document.createElement('div');
+sidebarGrip.className = 'side-grip';
+sidebar.appendChild(sidebarGrip);
 
 const main = document.createElement('div');
 main.id = 'main';
@@ -163,7 +166,10 @@ csTabbarEl.id = 'cs-tabbar';
 csTabbarEl.className = 'm-tabbar';
 csTabbarEl.setAttribute('aria-label', 'Mobile tabs');
 csTabbarEl.hidden = true;
-csAppRoot.append(csTopEl, csMainEl, csComposerEl, csPaletteEl, csTabbarEl);
+const csGripEl = document.createElement('div');
+csGripEl.id = 'cs-grip';
+csGripEl.className = 'side-grip';
+csAppRoot.append(csTopEl, csMainEl, csGripEl, csComposerEl, csPaletteEl, csTabbarEl);
 callsheetPane.append(callsheetStatus, csAppRoot);
 
 const browserSplit = document.createElement('div');
@@ -215,6 +221,12 @@ document.body.classList.toggle('mac', isMac);
 content.append(rail, sidebar, main, callsheetPane, browserSplit);
 document.body.append(topbar, content, statusBar);
 
+// Shown until the next state replaces the top bar.
+function showTopbar(message) {
+  topbar.hidden = false;
+  topbar.textContent = String(message || '');
+}
+
 let lastState = null;
 let selectedAddress = null;
 let pendingSelectAddress = null; // set by a new terminal, selected once it shows up in a state
@@ -255,6 +267,12 @@ window.stunterm.onClosed((id, text) => {
   paneId = null;
 });
 
+function pasteInto(term) {
+  window.stunterm.paste().then((text) => {
+    if (typeof text === 'string' && text !== '' && pane && pane.term === term) term.paste(text);
+  }).catch(() => { showTopbar('The picture could not be pasted.'); });
+}
+
 function attachKeyHandler(term) {
   term.attachCustomKeyEventHandler((ev) => {
     if (ev.type !== 'keydown') return true;
@@ -272,9 +290,7 @@ function attachKeyHandler(term) {
     }
     if (key === 'v') {
       ev.preventDefault();
-      window.stunterm.paste().then((text) => {
-        if (typeof text === 'string' && text !== '' && pane) pane.term.paste(text);
-      });
+      pasteInto(term);
       return false;
     }
     return true;
@@ -299,7 +315,7 @@ function makePane() {
   host.className = 'term-host';
   main.appendChild(host);
   const options = {
-    fontFamily: '"Cascadia Mono", Consolas, "Courier New", monospace',
+    fontFamily: '"SF Mono", Menlo, "Cascadia Mono", Consolas, monospace',
     fontSize: 14,
     scrollback: 10000,
     cursorBlink: true,
@@ -322,9 +338,7 @@ function makePane() {
       term.clearSelection();
       return;
     }
-    window.stunterm.paste().then((text) => {
-      if (typeof text === 'string' && text !== '' && pane && pane.term === term) term.paste(text);
-    });
+    pasteInto(term);
   });
   term.onData((data) => {
     if (paneId !== null) window.stunterm.input(paneId, data);
@@ -1001,6 +1015,8 @@ window.addEventListener('resize', () => {
   syncBrowserBounds();
 });
 
+window.CSSide.attachGrip(sidebarGrip, { document, storage: window.localStorage, onDone: refitTerminalPane });
+
 window.addEventListener('focus', () => {
   if (paneId !== null) window.stunterm.focus(paneId, true);
 });
@@ -1020,11 +1036,7 @@ window.stunterm.onRename((address) => {
   startRename(address);
 });
 
-// Row-menu errors land in the top bar until the next state replaces it.
-window.stunterm.onError((message) => {
-  topbar.hidden = false;
-  topbar.textContent = String(message || '');
-});
+window.stunterm.onError(showTopbar);
 
 newBtn.addEventListener('click', () => {
   newBtn.disabled = true;
@@ -1033,9 +1045,7 @@ newBtn.addEventListener('click', () => {
     reenable();
     if (res == null) return; // the picker was cancelled
     if (res.error) {
-      // Shown until the next state replaces the top bar.
-      topbar.hidden = false;
-      topbar.textContent = res.error;
+      showTopbar(res.error);
       return;
     }
     if (typeof res.address !== 'string' || res.address === '') return;

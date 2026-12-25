@@ -28,9 +28,6 @@ body {
   user-select: none;
 }
 
-/* Messages and documents are for reading, so their text can be copied. */
-.msg-body, .md-doc { user-select: text; }
-
 #topbar {
   padding: 6px 12px;
   background: var(--red);

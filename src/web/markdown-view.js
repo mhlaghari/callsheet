@@ -11,16 +11,35 @@
       .replace(/'/g, '&#39;');
   }
 
-  function isSafeUrl(url) {
-    if (typeof url !== 'string') return false;
-    const u = url.trim();
-    if (!u || /[\x00-\x1f\x7f]/.test(u)) return false;
-    if (/^https?:\/\//i.test(u)) return true;
-    return !u.includes(':');
-  }
+  const WEB_RE = /^https?:\/\/[^\s\x00-\x1f\x7f]+$/i;
+  // A Markdown file, perhaps with a heading or a line number behind it.
+  const DOC_RE = /^((?:[A-Za-z]:(?=[\\/]))?[^\x00-\x1f\x7f:#?]+\.md)(?:[:#].*)?$/i;
+  // The same two inside a sentence that is already escaped.
+  const FIND_RE = /(https?:\/\/(?:(?!&(?:quot|lt|gt|#39);)[^\s<>*`])+)|(?<![\w@~.\\/-])((?:[A-Za-z]:(?=[\\/]))?[\w@~.\\/-]{0,300}[\w-]\.md)\b/gi;
+
+  const webLink = (url, html) => '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + html + '</a>';
+  const docLink = (file, html) => '<a href="#" class="doc-link" data-action="open-doc" data-id="' + esc(file) + '" title="Open in Docs">' + html + '</a>';
+
+  const bold = (html) => html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
   function formatPlain(text) {
-    return esc(text).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    return bold(esc(text).replace(FIND_RE, (found, url, file) => {
+      if (file) return '<a href="#" class="doc-link" data-action="open-doc" data-id="' + file + '" title="Open in Docs">' + file + '</a>';
+      // A sentence can end right after an address, or have it in brackets.
+      const end = /(?:[.,;:!?\]]|\)(?=[^(]*$))+$/.exec(url);
+      const clean = end && !(end[0].includes(')') && url.includes('(')) ? url.slice(0, end.index) : url;
+      return '<a href="' + clean + '" target="_blank" rel="noopener noreferrer">' + clean + '</a>' + url.slice(clean.length);
+    }));
+  }
+
+  // Where a link or a piece of code points, when it can be opened.
+  function linkTo(target, html) {
+    if (WEB_RE.test(target)) return webLink(target, html);
+    const doc = DOC_RE.exec(target);
+    if (!doc) return html;
+    let file = doc[1];
+    try { file = decodeURIComponent(file); } catch { /* a plain % in the name */ }
+    return docLink(file, html);
   }
 
   function renderTextWithLinks(text) {
@@ -30,13 +49,7 @@
     let m;
     while ((m = linkRe.exec(text)) !== null) {
       if (m.index > last) out += formatPlain(text.slice(last, m.index));
-      const label = m[1];
-      const href = m[2].trim();
-      if (isSafeUrl(href)) {
-        out += '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + formatPlain(label) + '</a>';
-      } else {
-        out += formatPlain(label);
-      }
+      out += linkTo(m[2].trim(), bold(esc(m[1])));
       last = linkRe.lastIndex;
     }
     if (last < text.length) out += formatPlain(text.slice(last));
@@ -50,7 +63,7 @@
     let m;
     while ((m = codeRe.exec(text)) !== null) {
       if (m.index > last) out += renderTextWithLinks(text.slice(last, m.index));
-      out += '<code>' + esc(m[1]) + '</code>';
+      out += /\s/.test(m[1]) ? '<code>' + esc(m[1]) + '</code>' : linkTo(m[1], '<code>' + esc(m[1]) + '</code>');
       last = codeRe.lastIndex;
     }
     if (last < text.length) out += renderTextWithLinks(text.slice(last));
@@ -94,7 +107,7 @@
         i += 1;
         while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { codeLines.push(lines[i]); i += 1; }
         if (i < lines.length) i += 1;
-        out.push('<pre><code>' + esc(codeLines.join('\n')) + '</code></pre>');
+        out.push('<div class="code"><button type="button" class="copy" data-action="copy-code">Copy</button><pre><code>' + esc(codeLines.join('\n')) + '</code></pre></div>');
         continue;
       }
 

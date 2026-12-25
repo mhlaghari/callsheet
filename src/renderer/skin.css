@@ -6,7 +6,7 @@
   --cream-line: var(--line);
   --paper: var(--card);
 }
-body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font-sans); }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-sans); }
 #topbar { padding: 6px 14px; background: var(--red); color: var(--on-accent); font-weight: 550; -webkit-app-region: drag; }
 .mac #topbar { padding-left: 84px; }
 
@@ -15,7 +15,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font-sans)
 .mac #rail { padding-top: 48px; }
 .rail-item, .rail-item.rail-active { position: relative; width: 64px; height: 52px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; border-radius: 10px; background: transparent; color: inherit; box-shadow: none; -webkit-app-region: no-drag; }
 .rail-item svg { width: 19px; height: 19px; stroke-width: 1.8; }
-.rail-item::after { content: attr(data-label); font: 500 11px/1 var(--font-sans); }
+.rail-item::after { content: attr(data-label); font: 500 12px/1 var(--font-sans); }
 .rail-item:hover { background: var(--hover); color: var(--ink); }
 .rail-item.rail-active { background: var(--muted); color: var(--ink); }
 .rail-badge { position: absolute; top: 3px; right: 10px; min-width: 17px; padding: 0 4px; border-radius: 9px; background: var(--red); color: var(--on-accent); font: 600 11px/17px var(--font-sans); text-align: center; }
@@ -27,22 +27,22 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font-sans)
 #callsheet-pane :is(.d-side-head, .d-main-head, .panel-tabs) :is(button, input, .segs) { -webkit-app-region: no-drag; }
 #content:has(#callsheet-pane:not([hidden])) + #statusbar { display: none; }
 /* Sharing the window with the browser leaves room for one reading column. */
-.has-browser #callsheet-pane #app { grid-template-columns: 220px minmax(0, 1fr) 0; }
+.has-browser #callsheet-pane #app { grid-template-columns: min(var(--side), 38%) minmax(0, 1fr) 0; }
 .has-browser #callsheet-pane .d-panel { grid-area: 1 / 2 / 3 / 3; z-index: 1; border-left: 0; }
 
 /* ---- terminals ---- */
-#sidebar { width: 280px; min-width: 280px; padding: 0; background: var(--bg); border-right: 1px solid var(--line); }
-#sidebar-head { min-height: 57px; padding: 0 12px 0 18px; font-weight: 600; font-size: 15px; -webkit-app-region: drag; }
+#sidebar { position: relative; width: min(var(--side), 45%); min-width: 0; flex-shrink: 0; padding: 0; background: var(--bg); border-right: 1px solid var(--line); }
+#sidebar-head { min-height: 57px; padding: 0 12px 0 18px; font-weight: 600; font-size: 16px; -webkit-app-region: drag; }
 #new-terminal { width: 30px; height: 30px; padding: 0 0 2px; border: 1px solid var(--on-accent); border-radius: 8px; background: var(--yellow); color: var(--on-accent); -webkit-app-region: no-drag; }
 #new-terminal:hover { background: #FFDE70; }
 #sidebar-list { padding: 0 8px 16px; }
-.project { margin: 12px 0 2px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-3); font-size: 12px; font-weight: 550; }
-.row { padding: 6px 10px; border-radius: 8px; }
+.project { margin: 12px 0 2px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.row { padding: 7px 12px; border-radius: 8px; }
 .row:hover { background: var(--hover); }
-.row.selected, .row.selected:hover { background: var(--card); color: var(--ink); outline: 1px solid var(--line); }
+.row.selected, .row.selected:hover { background: var(--muted); color: var(--ink); }
 .row .label { font-weight: 500; }
-.row .state, .row.selected .state { color: var(--ink-3); font-size: 12px; font-weight: 400; }
-.row.blocked .state, .note { color: var(--acc-red); font-size: 12px; font-weight: 500; }
+.row .state, .row.selected .state { color: var(--ink-3); font-size: 13px; font-weight: 400; }
+.row.blocked .state, .note { color: var(--acc-red); font-size: 13px; font-weight: 500; }
 #pane-head { min-height: 57px; padding: 0 18px; gap: 12px; background: var(--card); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 #pane-tab { padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 15px; font-weight: 600; }
 #pane-folder { color: var(--ink-3); font: 12px var(--font-mono); }

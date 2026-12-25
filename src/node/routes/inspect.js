@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const diffMod = require('../diff');
 const mdMod = require('../markdown');
@@ -73,18 +75,27 @@ const routes = [
       // A session can run in a folder nobody registered. Only a repository
       // counts: an agent started in the home folder must not open all of it.
       let sessionCwd = query.session ? await resolveDiffCwd(req.ctx, { session: query.session }) : '';
-      if (!req.ctx.repo?.get(sessionCwd)) sessionCwd = '';
-      const projectRoots = projectList.map((p) => p.root).concat(sessionCwd).filter(Boolean);
+      const repo = req.ctx.repo?.get(sessionCwd);
+      if (!repo) sessionCwd = '';
+      const projectRoots = projectList.map((p) => p.root).concat(sessionCwd, repo?.root || '').filter(Boolean);
       const vaultDir = (req.ctx.config && req.ctx.config.vaultDir) || '';
       const allowedRoots = vaultDir ? [...projectRoots, vaultDir] : projectRoots;
 
       if (query.file) {
-        let targetPath = query.file;
+        let targetPath = query.file.replace(/^~(?=[\\/])/, () => os.homedir());
+        let bases = [sessionCwd, repo?.root];
         if (query.project) {
           const proj = projectList.find((p) => p.key === query.project || p.root === query.project);
           const base = proj ? proj.root : (query.project === 'vault' && vaultDir ? vaultDir : '');
           if (!base) throw makeError(404, 'not_found', 'Project not found');
-          targetPath = path.isAbsolute(query.file) ? query.file : path.resolve(base, query.file);
+          bases = [base];
+        }
+        if (!path.isAbsolute(targetPath)) {
+          // Agents name a file from their folder or from the repository. A link
+          // in a document starts at that document. readDoc checks the result.
+          const found = [query.from && path.dirname(query.from), ...bases].filter(Boolean).map((b) => path.resolve(b, targetPath));
+          targetPath = found.find((f) => fs.existsSync(f)) || found[0];
+          if (!targetPath) throw makeError(404, 'not_found', 'Document not found');
         }
         return { status: 200, json: md.readDoc({ allowedRoots, targetPath }) };
       }

@@ -4,6 +4,7 @@ const path = require('node:path');
 const { makeError, ALLOWED_START_VENDORS } = require('../adapter-contract');
 const { createWorktree } = require('../repo');
 const { moveSession } = require('../move');
+const { savePicture, MAX_BYTES } = require('../pictures');
 
 const TEMP_RE = /^(\/private)?\/(tmp|var)\/|[\\/]Temp[\\/]/i;
 
@@ -117,6 +118,24 @@ const routes = [
       await req.ctx.registry.send(req.params.id, clean);
       audit(req.ctx, { event: 'session.send', id: req.params.id, deviceId: req.device?.deviceId || null, chars: clean.length });
       return { status: 200, json: { ok: true } };
+    },
+  },
+  {
+    // Saved on the computer that runs the agent, so its path works there.
+    method: 'POST',
+    path: '/v1/sessions/:id/picture',
+    role: 'device',
+    maxBytes: Math.ceil(MAX_BYTES * 4 / 3) + 1024,
+    async handler(req) {
+      const fwd = await maybeForward(req);
+      if (fwd) return fwd;
+      const session = (await req.ctx.registry.list()).find((s) => s.id === req.params.id);
+      if (!session) throw makeError('not_found', 'session not found', 404);
+      if (!session.caps.send) throw makeError('unsupported', 'send unsupported', 409);
+      if (typeof req.body?.data !== 'string') throw makeError('bad_picture', 'data must be base64', 400);
+      const file = savePicture(req.ctx.store.dir, Buffer.from(req.body.data, 'base64'));
+      audit(req.ctx, { event: 'session.picture', id: req.params.id, deviceId: req.device?.deviceId || null });
+      return { status: 201, json: { path: file } };
     },
   },
   {

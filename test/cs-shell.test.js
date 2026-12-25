@@ -512,6 +512,6 @@ test('packaged app runs the service in its own runtime, preserving an explicit N
 });
 
 test('message and document text can be selected in the desktop window', () => {
-  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'style.css'), 'utf8');
-  assert.match(css, /\.msg-body, \.md-doc \{ user-select: text; \}/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'web', 'style.css'), 'utf8');
+  assert.match(css, /\.d-main-scroll \{ user-select: text; \}/);
 });

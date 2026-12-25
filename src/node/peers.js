@@ -200,7 +200,8 @@ function createPeers({ store, node, bus = null, fetchFn = global.fetch, now = Da
     const targetUrl = `${peer.url.replace(/\/+$/, '')}${req.path || '/'}${qStr ? `?${qStr}` : ''}`;
     const method = String(req.method || 'GET').toUpperCase();
     const headers = { Accept: 'application/json', Authorization: `Bearer ${peer.token}` };
-    const init = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
+    // A picture takes longer than a message.
+    const init = { method, headers, signal: AbortSignal.timeout(String(req.path).endsWith('/picture') ? 60000 : timeoutMs) };
     const hasBody = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
       req.body != null && (typeof req.body !== 'object' || Object.keys(req.body).length > 0);
     if (hasBody) {

@@ -58,6 +58,11 @@
       try { windowObj.localStorage.setItem('cs-seen', JSON.stringify(state.seen)); } catch { /* storage is optional */ }
     }
 
+    const pictures = (typeof module === 'object' ? require('./pictures') : windowObj.CSPictures).createPictures({
+      document, form: sendFormEl, input: sendInputEl, zone: appEl, session: () => state.selectedId,
+      failed: (code) => { state.error = code; paint(); },
+    });
+
     let unsubSse = null;
     let resyncTimer = null;
     let destroyed = false;
@@ -104,6 +109,7 @@
       }
       sendInputEl.value = drafts.get(id) || '';
       state.selectedId = id;
+      pictures.show();
       state.messages = [];
       state.messagesFor = null;
       state.diff = null;
@@ -181,11 +187,21 @@
       }
     }
 
-    async function loadActiveDoc(filePath, node) {
+    async function copy(el, text) {
+      try {
+        if (windowObj.stunterm?.copy) await windowObj.stunterm.copy(text);
+        else await windowObj.navigator.clipboard.writeText(text);
+      } catch { throw new Error('copy_failed'); }
+      el.textContent = 'Copied';
+      setTimeoutFn(() => { el.textContent = 'Copy'; }, 1200);
+    }
+
+    async function loadActiveDoc(filePath, node, from) {
       const rev = ++detailRevision;
-      const res = await api.docs({ file: filePath, ...(state.project ? {} : { session: state.selectedId }), ...(node ? { node } : {}) });
+      const where = state.project ? { project: state.project.key } : { session: state.selectedId };
+      const res = await api.docs({ file: filePath, ...where, ...(from ? { from } : {}), ...(node ? { node } : {}) });
       if (rev !== detailRevision) return false;
-      state.activeDoc = { ...(typeof res === 'object' ? res : { content: String(res || '') }), path: filePath, node };
+      state.activeDoc = { path: filePath, ...(typeof res === 'object' ? res : { content: String(res || '') }), node };
       return true;
     }
 
@@ -247,8 +263,9 @@
       if (id !== state.selectedId) return;
       state.messages = messages;
       state.messagesFor = id;
+      // An agent rewrites the path of a picture, so then only the time can match.
       const p = state.pending;
-      if (p?.id === id && messages.some(m => m.role === 'screen' || (m.role === 'user' && (m.text || '').trim() === p.text && !(m.ts < p.ts - 5000)))) state.pending = null;
+      if (p?.id === id && messages.some(m => m.role === 'screen' || (m.role === 'user' && (p.pictures || (m.text || '').trim() === p.text) && !(m.ts < p.ts - (p.pictures ? 0 : 5000))))) state.pending = null;
     }
 
     async function loadPanel(kind) {
@@ -384,6 +401,7 @@
           panel?.close();
           state.focus = null;
           drafts.clear();
+          pictures.clear();
           sendInputEl.value = '';
           lastExtras = 0;
           detailRevision++;
@@ -441,6 +459,7 @@
       const el = findActionEl(ev.target);
       if (!el) return;
       const action = getAttr(el, 'data-action');
+      if (el.nodeName === 'A') ev.preventDefault();
       const id = getAttr(el, 'data-id') || '';
       const val = getAttr(el, 'data-val') || '';
       const sel = selectedSession();
@@ -452,6 +471,11 @@
         if (action === 'connect') return panel?.connect();
         if (action === 'new-session') return newSession(id, getAttr(el, 'data-node'));
         if (action === 'start-next') return panel?.launch(state.home.project.root, { node: state.home.project.node, text: state.home.next.text });
+        if (action === 'copy-code') return copy(el, el.parentElement.querySelector('code').textContent);
+        if (action === 'copy-msg') {
+          const m = state.messages.find(x => String(x.ts) === id && (x.role || '') === val);
+          return m && copy(el, m.text || m.content || '');
+        }
         if (action === 'open-project') return openProject(id, getAttr(el, 'data-node'));
         if (action === 'pin') {
           const { key, node: owner } = state.project;
@@ -518,7 +542,7 @@
           insertIntoComposer('Regarding ' + fp + ': ');
         } else if (action === 'open-doc') {
           if (!id) state.activeDoc = null;
-          else if (!await loadActiveDoc(id, getAttr(el, 'data-node') || node)) return;
+          else if (!await loadActiveDoc(id, getAttr(el, 'data-node') || node, el.closest?.('[data-doc]')?.dataset.doc)) return;
           if (state.wide && selectedSession()) state.panel = 'docs';
           else state.tab = 'docs';
           state.paletteOpen = false;
@@ -562,14 +586,18 @@
       return runGuarded(async () => {
         if (action === 'send') {
           const text = String(sendInputEl.value || '');
-          if (!text || !state.selectedId) return;
           const id = state.selectedId;
+          const added = pictures.of(id);
+          if ((!text && !added.length) || !id) return;
           if (sending.has(id)) return;
           sending.add(id);
-          state.pending = { id, text: text.trim(), ts: Date.now() };
+          state.pending = { id, text: text.trim(), pictures: added.length, ts: Date.now() };
           paint();
-          try { await api.send(id, text); }
-          catch (err) { state.pending = null; throw err; }
+          try {
+            for (const p of added) p.path ??= (await api.addPicture(id, p.url.slice(p.url.indexOf(',') + 1))).path;
+            await api.send(id, added.length ? [text.trim(), ...added.map(p => p.path)].filter(Boolean).join('\n') : text);
+            if (added.length) pictures.remove(id, added);
+          } catch (err) { state.pending = null; throw err; }
           finally { sending.delete(id); }
           if (drafts.get(id) === text) drafts.delete(id);
           if (state.selectedId === id) {
@@ -655,6 +683,8 @@
     const onWidth = () => { state.wide = wideScreen.matches; if (state.wide && state.tab !== 'pair') state.tab = 'sessions'; detail(); };
     wideScreen?.addEventListener('change', onWidth);
     bindListeners(true);
+    const grip = byId('cs-grip');
+    if (grip) windowObj.CSSide.attachGrip(grip, { document, storage: windowObj.localStorage });
     if (windowObj && windowObj.stunterm && typeof windowObj.stunterm.onElementPicked === 'function') {
       windowObj.stunterm.onElementPicked((summary) => insertIntoComposer(summary));
     }

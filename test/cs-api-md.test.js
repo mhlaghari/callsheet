@@ -100,7 +100,23 @@ test('4. renderMarkdown blocks javascript:alert(1) links while allowing https://
   assert.ok(!html.includes('vbscript:'));
   assert.ok(html.includes('bad1'));
   assert.ok(html.includes('<a href="https://example.com/a?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">good</a>'));
-  assert.ok(html.includes('<a href="/docs/readme.md" target="_blank" rel="noopener noreferrer">rel</a>'));
+  assert.ok(html.includes('data-action="open-doc" data-id="/docs/readme.md"'));
+});
+
+test('web addresses and Markdown file names become links, other text does not', () => {
+  const web = (s) => [...renderMarkdown(s).matchAll(/<a href="(http[^"]*)"/g)].map((m) => m[1]);
+  const docs = (s) => [...renderMarkdown(s).matchAll(/data-id="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(web('See https://a.dev/x?y=1&z=2. Or (http://b.dev/c), "https://d.dev" and **https://e.dev**'),
+    ['https://a.dev/x?y=1&amp;z=2', 'http://b.dev/c', 'https://d.dev', 'https://e.dev']);
+  assert.deepEqual(web('https://en.wikipedia.org/wiki/A_(b) `http://localhost:3000`'), ['https://en.wikipedia.org/wiki/A_(b)', 'http://localhost:3000']);
+  assert.deepEqual(docs('I wrote docs/report.md, `README.md:12` and [the plan](plans/my%20plan.md#goal).'), ['docs/report.md', 'README.md', 'plans/my plan.md']);
+  assert.deepEqual(docs('C:\\work\\app\\NOTES.md and /Users/me/a.md'), ['C:\\work\\app\\NOTES.md', '/Users/me/a.md']);
+  assert.deepEqual(docs('*.md, a.mdx, https://x.dev/readme.md, `cat docs/a.md | head`, [x](file:///etc/a.md)'), []);
+  assert.equal(renderMarkdown('[code](src/app.js)'), '<p>code</p>');
+  const long = 'a/'.repeat(100000);
+  const at = Date.now();
+  renderMarkdown(long);
+  assert.ok(Date.now() - at < 1000);
 });
 
 test('5. api.sessions("all") calls /v1/sessions?scope=all with credentials: same-origin', async () => {

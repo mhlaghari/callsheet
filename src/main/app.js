@@ -7,11 +7,13 @@ const os = require('node:os');
 const { join } = require('node:path');
 const { HcClient, hcCommand } = require('./hc.js');
 const { applyEvent, buildState, projectRoot, runParams, describe, cleanName } = require('./model.js');
-const { menuTemplate } = require('./menu.js');
+const { menuTemplate, textMenuTemplate, isWebLink } = require('./menu.js');
 const { Panes } = require('./panes.js');
 const { Issues, pythonCommand } = require('./issues.js');
 const { columns } = require('./board-model.js');
 const callsheet = require('./callsheet.js');
+const { stateDir } = require('../node/store.js');
+const { savePicture } = require('../node/pictures.js');
 
 // Finder launches don't inherit the user's interactive shell PATH.
 if (app.isPackaged && process.platform === 'darwin') {
@@ -239,10 +241,19 @@ ipcMain.on('detach', (_event, id) => {
 
 // The sandboxed preload cannot touch the clipboard; main does it for it.
 ipcMain.handle('copy', (_event, text) => {
-  if (typeof text === 'string') clipboard.writeText(text);
+  return typeof text === 'string' ? clipboard.writeText(text) : undefined;
 });
 
-ipcMain.handle('paste', () => clipboard.readText());
+// A terminal takes only text, so a copied picture becomes the path of a file.
+ipcMain.handle('paste', async () => {
+  const text = await clipboard.readText();
+  if (text) return text;
+  for (const type of ['image/png', 'image/jpeg']) {
+    const item = (await clipboard.read()).find((i) => i.types.includes(type));
+    if (item) return savePicture(stateDir(), Buffer.from(await (await item.getType(type)).arrayBuffer()));
+  }
+  return '';
+});
 
 // ---- row menu -----------------------------------------------------------
 
@@ -625,7 +636,12 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const openLink = (url) => { if (isWebLink(url)) shell.openExternal(url).catch(showError); };
+  win.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });
+  win.webContents.on('context-menu', (_event, params) => {
+    const items = textMenuTemplate(params, { open: openLink, copy: (url) => clipboard.writeText(url) });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.webContents.on('will-navigate', (event) => { event.preventDefault(); });
   win.webContents.on('did-finish-load', () => { emitState(); });
   win.on('closed', () => { win = null; });

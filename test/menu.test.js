@@ -91,3 +91,18 @@ test('folder items are enabled only with a folder', () => {
   assert.equal(without[4].enabled, false);
   assert.equal(without[5].enabled, false);
 });
+
+test('the text menu offers copy for a selection and opens only web links', () => {
+  const { textMenuTemplate, isWebLink } = require('../src/main/menu.js');
+  const seen = [];
+  const actions = { open: (u) => seen.push('open ' + u), copy: (u) => seen.push('copy ' + u) };
+  assert.deepEqual(textMenuTemplate({ selectionText: ' ' }, actions), []);
+  assert.deepEqual(textMenuTemplate({ selectionText: 'hi' }, actions), [{ role: 'copy' }]);
+  const link = textMenuTemplate({ linkURL: 'https://a.dev/' }, actions);
+  link.forEach((item) => item.click());
+  assert.deepEqual(seen, ['open https://a.dev/', 'copy https://a.dev/']);
+  assert.deepEqual(textMenuTemplate({ linkURL: 'file:///etc/passwd' }, actions), []);
+  for (const url of ['file:///x', 'javascript:alert(1)', 'ssh://x', '', undefined]) assert.equal(isWebLink(url), false);
+  assert.deepEqual(textMenuTemplate({ isEditable: true, editFlags: { canPaste: true } }, actions).map((i) => [i.role, i.enabled]),
+    [['cut', false], ['copy', false], ['paste', true], [undefined, undefined], ['selectAll', undefined]]);
+});

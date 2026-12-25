@@ -443,9 +443,18 @@ test('19. renderTop compacts verbose bin/usages quotas and renderMain formats nu
       { role: 'assistant', ts: '18:36', text: 'String ts' },
     ],
   });
-  const tsMatches = [...msgHtml.matchAll(/<div class="msg-meta"><span>[^<]+<\/span><span>([^<]*)<\/span><\/div>/g)].map((m) => m[1]);
+  const tsMatches = [...msgHtml.matchAll(/<div class="msg-meta"><span>[^<]+<\/span><span>([^<]*)<\/span><button/g)].map((m) => m[1]);
   assert.equal(tsMatches.length, 2);
   assert.match(tsMatches[0], /^\d{2}:\d{2}$/);
   assert.equal(tsMatches[1], '18:36');
   assertSafeAttrs(msgHtml);
+});
+
+test('a sent picture shows as a word, not as the path of its file', () => {
+  const html = renderMain({
+    tab: 'sessions', selectedId: 's1', nodes: [],
+    sessions: [{ id: 's1', node: 'mac', vendor: 'claude', state: 'idle', caps: { send: true } }],
+    messages: [{ role: 'user', ts: 1, text: 'Look at /Users/me/.stuntman/callsheet/pictures/picture-0123456789abcdef.png please' }],
+  });
+  assert.ok(html.includes('Look at [Picture] please'));
 });

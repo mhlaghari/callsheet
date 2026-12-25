@@ -4,8 +4,9 @@ One window for every coding agent on your computer. Callsheet finds the
 Claude Code, Codex, Antigravity, OpenCode and LLH sessions you already have,
 shows what each one is doing, and lets you answer from your desktop or phone.
 
-This is an early preview. It runs on one Mac so far. **It has not been
-tested on Windows or on a real iPhone yet.**
+This is an early preview. It is used on a Mac and on Windows 11. **Some
+parts do not work on Windows yet** (see `HANDOFF.md`), and it has not been
+tested on a real iPhone.
 
 - **Agents:** conversations grouped by project, with the ones that wait for
   you at the top.
@@ -30,6 +31,15 @@ npm start
 
 Run one Callsheet window at a time, and close herdr-app while it is open: two
 viewers resize the same terminals.
+
+## Everyday use
+
+- **Pictures:** paste or drop one in the reply box, or choose **+**. In
+  Terminals, paste it as you paste text. Callsheet saves it in
+  `~/.stuntman/callsheet/pictures` and sends the agent its path.
+- **Copy:** select text, right-click, or use **Copy** on a message or code block.
+- **Links:** web links open in your browser. A Markdown file name opens in Docs.
+- **Sidebar:** drag its edge to resize it. Double-click the edge to reset it.
 
 ## Start a session
 
@@ -237,5 +247,5 @@ Callsheet grew out of [stuntman](https://github.com/mhlaghari/stuntman), where
 its window was called Stunterm. Some names in the code and the
 `~/.stuntman/callsheet` data folder still say so.
 
-MIT. The bundled Geist fonts use the SIL Open Font License, see
+MIT. The bundled Geist Mono font uses the SIL Open Font License, see
 `src/web/geist-OFL.txt`.

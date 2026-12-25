@@ -42,4 +42,29 @@ function menuTemplate(info, actions) {
   ];
 }
 
-module.exports = { menuTemplate };
+const isWebLink = (url) => /^https?:\/\//i.test(String(url || ''));
+
+// The right-click menu for text: messages, documents and input fields.
+// params come from Electron's context-menu event. actions = { open, copy }
+function textMenuTemplate(params, actions) {
+  const p = params || {};
+  const can = p.editFlags || {};
+  if (p.isEditable) {
+    return [
+      { role: 'cut', enabled: Boolean(can.canCut) },
+      { role: 'copy', enabled: Boolean(can.canCopy) },
+      { role: 'paste', enabled: Boolean(can.canPaste) },
+      { type: 'separator' },
+      { role: 'selectAll' },
+    ];
+  }
+  return [
+    ...(isWebLink(p.linkURL) ? [
+      { label: 'Open link', click: () => actions.open(p.linkURL) },
+      { label: 'Copy link', click: () => actions.copy(p.linkURL) },
+    ] : []),
+    ...(String(p.selectionText || '').trim() ? [{ role: 'copy' }] : []),
+  ];
+}
+
+module.exports = { menuTemplate, textMenuTemplate, isWebLink };
