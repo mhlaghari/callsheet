@@ -415,3 +415,18 @@ test('next request cycles by waiting time across real machine names', async t =>
   assert.equal(app.getState().selectedId, '1');
   assert.match(dom.mainEl.innerHTML, /data-val="office-win"/);
 });
+
+test('a note of a project opens beside it, and closes with the project', async () => {
+  const dom = createDomStub();
+  const api = createApiStub({ async projectHome() { return { project: {}, notes: [], issues: [], recent: [] }; } });
+  const app = start({ document: dom.document, windowObj: { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) }, api, view });
+  await app.refresh();
+  const click = (attrs) => dom.appEl.dispatch('click', { target: dom.actionTarget(attrs) });
+  await click({ 'data-action': 'open-project', 'data-id': 'app', 'data-node': 'mac' });
+  await click({ 'data-action': 'open-doc', 'data-id': '/work/app/HANDOFF.md', 'data-node': 'mac' });
+  assert.deepEqual([app.getState().tab, app.getState().panel], ['projects', 'docs']);
+  assert.ok(dom.mainEl.innerHTML.includes('class="d-panel"'));
+  await app.show('sessions');
+  assert.deepEqual([app.getState().panel, app.getState().activeDoc], [null, null]);
+  app.destroy();
+});

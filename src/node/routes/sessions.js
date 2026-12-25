@@ -62,7 +62,9 @@ const routes = [
         nodes: [{ name: ctx.node, ok: true, stale: false, away }],
       };
       if (req.query && req.query.scope === 'all' && ctx.peers) {
-        return { status: 200, json: await ctx.peers.aggregate('sessions', payload) };
+        const merged = await ctx.peers.aggregate('sessions', payload);
+        if (ctx.later) merged.sessions = ctx.later.annotate(merged.sessions);
+        return { status: 200, json: merged };
       }
       return { status: 200, json: payload };
     },
@@ -117,6 +119,23 @@ const routes = [
       }
       await req.ctx.registry.send(req.params.id, clean);
       audit(req.ctx, { event: 'session.send', id: req.params.id, deviceId: req.device?.deviceId || null, chars: clean.length });
+      return { status: 200, json: { ok: true } };
+    },
+  },
+  {
+    // Kept here and not forwarded: it is this person's list, not a fact about the agent.
+    method: 'POST',
+    path: '/v1/sessions/:id/later',
+    role: 'device',
+    async handler({ ctx, params, body }) {
+      const { kind, until } = body || {};
+      if (!['snooze', 'done', 'none'].includes(kind) || (until != null && !(Number.isFinite(until) && until > Date.now()))) {
+        throw makeError('bad_request', 'kind must be snooze, done or none, and until a time to come', 400);
+      }
+      const session = (await ctx.everySession()).find((s) => s.id === params.id);
+      if (!session) throw makeError('not_found', 'session not found', 404);
+      ctx.later.set(session, kind, kind === 'snooze' ? until : undefined);
+      ctx.bus.emit('event', { type: 'later.changed', id: params.id });
       return { status: 200, json: { ok: true } };
     },
   },

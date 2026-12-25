@@ -42,7 +42,7 @@
       tab: 'needs', nodeFilter: 'all', me: null, sessions: [], nodes: [], projects: [], telemetry: null,
       selectedId: null, messages: [], diffSource: 'last-turn', diff: null,
       docsList: [], activeDoc: null, preview: null, ports: [],
-      seen: loadSeen(), project: null, home: null, screen: null, pressing: false,
+      seen: loadSeen(), projectQuery: '', project: null, home: null, screen: null, pressing: false,
       pairCode: /^#pair=([A-Z0-9]{4,12})$/i.exec(windowObj.location?.hash || '')?.[1] || '',
       deviceName: /iPhone|iPad|Android/.exec(windowObj.navigator?.userAgent || '')?.[0] || '',
       focus: null, paletteOpen: false, searchQuery: '', searchResults: null, error: '',
@@ -52,6 +52,7 @@
       try { return JSON.parse(windowObj.localStorage.getItem('cs-seen')) || {}; } catch { return {}; }
     }
     function markSeen(ids) {
+      for (const s of state.sessions) if (s.later?.kind === 'back' && ids.includes(s.id)) putAway(s, 'none').catch(() => {});
       const now = Date.now();
       for (const id of ids) state.seen[id] = now;
       state.seen = Object.fromEntries(Object.entries(state.seen).sort((a, b) => b[1] - a[1]).slice(0, 300));
@@ -63,6 +64,9 @@
       failed: (code) => { state.error = code; paint(); },
     });
 
+    const phone = (typeof module === 'object' ? require('./phone') : windowObj.CSPhone).createPhone({ windowObj, appEl, api, open: (id) => openSession(id) });
+    state.needsInstall = phone.needsInstall;
+
     let unsubSse = null;
     let resyncTimer = null;
     let destroyed = false;
@@ -73,7 +77,7 @@
     const asArr = (res, k) => (Array.isArray(res) ? res : (res && Array.isArray(res[k]) ? res[k] : []));
 
     const workflow = typeof module === 'object' ? require('./workflow') : windowObj.CSWorkflow;
-    const panel = workflow.createPanel({ document, windowObj, appEl, api, state, view, openSession, refresh, onResume, onStarted });
+    const panel = workflow.createPanel({ document, windowObj, appEl, api, state, view, openSession, refresh, onResume, onStarted, phone });
     const focused = () => state.focus ? { ...state, sessions: allowedSessions() } : state;
 
     function findActionEl(target) {
@@ -89,7 +93,13 @@
     const lastHtml = new WeakMap();
     let detailRevision = 0;
     let paintedId;
-    let awaiting = null; // a session we just started, selected once it is listed
+    // A session we just started, or one a notification names. Selected once it is listed.
+    let awaiting = /^#session=(.+)$/.exec(windowObj.location?.hash || '')?.[1] || null;
+    if (awaiting) {
+      awaiting = decodeURIComponent(awaiting);
+      state.reading = true;
+      windowObj.history?.replaceState(null, '', '/');
+    }
     let active = true;
     let syncing;
     let queued = false;
@@ -147,7 +157,9 @@
 
     function paint() {
       if (!visible()) return;
-      appEl.setAttribute?.('data-view', state.tab === 'pair' ? 'pair' : state.wide && state.panel ? 'panel' : 'chat');
+      const beside = state.wide && (state.tab === 'projects' ? state.project && state.panel === 'docs' : state.panel);
+      appEl.setAttribute?.('data-view', state.tab === 'pair' ? 'pair' : beside ? 'panel' : 'chat');
+      appEl.setAttribute?.('data-tab', state.tab);
       appEl.setAttribute?.('data-reading', String(state.reading));
       update(topEl, view.renderTop(state));
       const html = view.renderMain(focused());
@@ -172,6 +184,7 @@
       sendInputEl.placeholder = cm.placeholder;
       update(sendRoEl, `<span>${view.esc(cm.readOnlyReason)}</span>` +
         (cm.fork ? '<button type="button" class="btn btn-sm" data-action="fork-session" title="Opens a copy with the full conversation. The original is untouched.">Continue in a copy</button>' : ''));
+      phone.setBadge(view.needsYou(state.sessions).length);
       onPaint?.(state);
     }
 
@@ -321,17 +334,44 @@
       state.home = null;
       state.panelError = '';
       state.panel = null;
+      state.activeDoc = null;
       state.paletteOpen = false;
-      state.tab = 'sessions';
+      state.tab = 'projects';
       state.reading = true;
       paint();
       await loadHome();
       paint();
     }
 
+    // Leaves the project page. Its document must not stay open beside a session.
+    function closeProject() {
+      if (!state.project) return;
+      Object.assign(state, { project: null, panel: null, activeDoc: null, panelError: '' });
+    }
+
+    // Snoozed and done sessions, and the way back. The next session that waits opens by itself.
+    async function putAway(s, kind, until) {
+      const before = s.later;
+      s.later = kind === 'none' ? undefined : { kind, until };
+      try { await api.later(s.id, kind, until); } catch (err) { s.later = before; throw err; }
+    }
+    async function sendAway(s, kind, until) {
+      markSeen([s.id]);
+      const saved = putAway(s, kind, until);
+      if (s.id === state.selectedId) {
+        const rows = allowedSessions();
+        const next = view.needsYou(rows)[0] || view.yourTurn(rows, state.seen, Date.now())[0] || rows.find(r => !view.putAway(r));
+        state.reading = false;
+        if (next && state.tab !== 'projects') select(next.id);
+      }
+      paint();
+      await saved;
+      return detail();
+    }
+
     async function detail() {
       paint();
-      if (state.project) { await loadHome(); return paint(); }
+      if (state.project) { if (state.tab === 'projects') await loadHome(); return paint(); }
       const chat = !WIDE_TABS.has(state.tab);
       const panelKind = chat ? (state.wide && state.panel) : ['diff', 'docs', 'preview'].includes(state.tab) && state.tab;
       await Promise.all([
@@ -360,7 +400,7 @@
           sendInputEl.value = draft;
         }
       }
-      if (!rows.some(s => s.id === state.selectedId)) select((view.needsYou(rows)[0] || rows[0])?.id || null);
+      if (!rows.some(s => s.id === state.selectedId)) select((view.needsYou(rows)[0] || rows.find(s => !view.putAway(s)) || rows[0])?.id || null);
     }
 
     async function sync(force) {
@@ -432,7 +472,7 @@
     function openSession(id) {
       if (!allowedSessions().some(s => s.id === id)) { state.nodeFilter = 'all'; state.focus = null; }
       select(id);
-      state.project = null;
+      closeProject();
       state.paletteOpen = false;
       state.reading = true;
       state.tab = 'sessions';
@@ -442,12 +482,19 @@
 
     async function onStarted(id) {
       awaiting = id;
-      state.project = null;
+      closeProject();
       state.tab = 'sessions';
       state.reading = true;
       state.focus = null;
       state.nodeFilter = 'all';
       await refresh();
+    }
+
+    // One of the main pages: sessions or projects.
+    function show(tab) {
+      closeProject();
+      Object.assign(state, { tab, reading: false, error: '', panelError: '' });
+      return detail();
     }
 
     async function runGuarded(fn) {
@@ -477,12 +524,28 @@
           return m && copy(el, m.text || m.content || '');
         }
         if (action === 'open-project') return openProject(id, getAttr(el, 'data-node'));
-        if (action === 'pin') {
+        if (action === 'pin' || action === 'archive') {
           const { key, node: owner } = state.project;
           const p = state.projects.find(x => x.key === key && x.node === owner);
           if (!p) return;
-          Object.assign(p, { pinned: (await api.pinProject(key, owner, !p.pinned)).pinned });
+          if (action === 'pin') p.pinned = (await api.pinProject(key, owner, !p.pinned)).pinned;
+          else p.archived = (await api.archiveProject(key, owner, !p.archived)).archived;
           return paint();
+        }
+        if (action === 'settings') return panel?.settings();
+        if (['done', 'snooze', 'wake'].includes(action)) {
+          const s = state.sessions.find(x => x.id === id);
+          if (!s) return;
+          if (action === 'snooze') return panel?.snooze(s, until => runGuarded(() => sendAway(s, 'snooze', until)));
+          if (action === 'done') return sendAway(s, 'done');
+          await putAway(s, 'none');
+          return paint();
+        }
+        if (action === 'sub') {
+          state.tab = { chat: 'sessions', project: 'projects' }[val] || val;
+          state.activeDoc = null;
+          state.panelError = '';
+          return detail();
         }
         if (action === 'seen-all') { markSeen(view.yourTurn(state.sessions, state.seen, Date.now()).map(s => s.id)); return paint(); }
         if (action === 'key') {
@@ -499,7 +562,7 @@
           }
           return refresh();
         }
-        if (action === 'back') { if (state.selectedId && !state.project) markSeen([state.selectedId]); state.project = null; state.reading = false; return paint(); }
+        if (action === 'back') { if (state.selectedId && !state.project) markSeen([state.selectedId]); closeProject(); state.reading = false; return detail(); }
         if (action === 'panel' || action === 'panel-tab') {
           state.panel = action === 'panel' && state.panel === val ? null : val;
           state.panelError = '';
@@ -517,7 +580,8 @@
           state.paletteOpen = false;
           state.focus = state.focus ? null : workflow.projectFocus(sel, state.projects, view);
           state.nodeFilter = 'all';
-          state.project = null;
+          closeProject();
+          state.tab = 'sessions';
           chooseSession();
           paint();
         } else if (action === 'next-need') nextNeed();
@@ -527,7 +591,7 @@
           state.tab = 'needs';
           await detail();
         }
-        else if (action === 'tab') { state.project = null; state.tab = val || 'needs'; state.reading = false; state.error = ''; state.panelError = ''; await detail(); }
+        else if (action === 'tab') await show(val || 'needs');
         else if (action === 'filter-node') { state.focus = null; state.nodeFilter = val || 'all'; chooseSession(); await detail(); }
         else if (action === 'open' || action === 'select-session') { await openSession(id); }
         else if (action === 'approve' || action === 'deny') { await api.approve(id, val, action === 'approve' ? 'allow' : 'deny'); await refresh(); }
@@ -541,10 +605,13 @@
           const fp = val || id || (state.diff && state.diff.files && state.diff.files[0] && state.diff.files[0].path) || 'diff';
           insertIntoComposer('Regarding ' + fp + ': ');
         } else if (action === 'open-doc') {
+          if (!id && state.project) { state.panel = null; return paint(); }
           if (!id) state.activeDoc = null;
           else if (!await loadActiveDoc(id, getAttr(el, 'data-node') || node, el.closest?.('[data-doc]')?.dataset.doc)) return;
-          if (state.wide && selectedSession()) state.panel = 'docs';
-          else state.tab = 'docs';
+          if (state.wide && (state.project || selectedSession())) {
+            state.panel = 'docs';
+            if (!state.project) state.tab = 'sessions';
+          } else { state.tab = 'docs'; state.reading = true; }
           state.paletteOpen = false;
           if (!id && !state.docsList.length) return detail();
           paint();
@@ -552,7 +619,7 @@
           if (windowObj && windowObj.stunterm && typeof windowObj.stunterm.openBrowser === 'function') {
             windowObj.stunterm.openBrowser('http://127.0.0.1:' + (val || id));
           } else {
-            state.tab = 'preview'; state.preview = await api.browserPreview(node); paint();
+            state.tab = 'preview'; state.reading = true; state.preview = await api.browserPreview(node); paint();
           }
         } else if (action === 'preview-refresh') { state.preview = await api.browserPreview(node); paint(); }
         else if (action === 'palette-open' || action === 'palette-close') { state.paletteOpen = action === 'palette-open'; paintPalette(); }
@@ -617,6 +684,7 @@
 
     function handleInput(ev) {
       const el = findActionEl(ev.target);
+      if (getAttr(el, 'data-action') === 'project-find') { state.projectQuery = String(el.value || ''); return paint(); }
       if (getAttr(el, 'data-action') !== 'palette-search') return;
       cancelSearch();
       const revision = searchRevision;
@@ -680,7 +748,7 @@
     }
     const onVisibility = () => setActive(active);
     document.addEventListener('visibilitychange', onVisibility);
-    const onWidth = () => { state.wide = wideScreen.matches; if (state.wide && state.tab !== 'pair') state.tab = 'sessions'; detail(); };
+    const onWidth = () => { state.wide = wideScreen.matches; if (state.wide && ['diff', 'docs', 'preview'].includes(state.tab)) state.tab = state.project ? 'projects' : 'sessions'; detail(); };
     wideScreen?.addEventListener('change', onWidth);
     bindListeners(true);
     const grip = byId('cs-grip');
@@ -698,7 +766,7 @@
       bindListeners(false);
     }
 
-    return { refresh, setActive, getState: () => state, insertIntoComposer, destroy };
+    return { refresh, setActive, show, getState: () => state, insertIntoComposer, destroy };
   }
 
   if (typeof module === 'object') {

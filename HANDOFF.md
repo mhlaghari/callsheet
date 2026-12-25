@@ -2,6 +2,30 @@
 
 The state of the project for the next session. Keep it short and current.
 
+## 2026-12-26: Done and Snooze, Projects page, phone app
+
+Branch `feat/organize`. Checked in a real window and a phone-sized browser with
+simulated agents. **Not checked:** a real iPhone, a real notification, and a
+reply to a background session on Windows.
+
+- **Done and Snooze:** `src/node/later.js` keeps the list in `later.json` on the
+  computer you look at. It compares with the session's own time, because the
+  clock of a linked computer can differ. `POST /v1/sessions/:id/later`.
+- **Projects** is its own page (rail, phone tab). `src/node/catalog.js` adds Git
+  state and 14 days of activity. Git makes a scan take seconds with many
+  repositories, so the route answers after 2 seconds with the saved cards and
+  sends `project.upsert` when the scan ends. A linked computer must answer
+  within 4 seconds.
+- **Phone app:** `src/web/phone.js`, `sw.js`, icons made from `icon.svg`. The
+  service worker stores the page files only, never conversations.
+- **Notifications:** `src/node/push.js`, Web Push without a library. Checked
+  against the example in RFC 8291. Only known push services are accepted.
+- **Background sessions on Windows** (`kind: "bg"`) now get the reply box. The
+  helper is the same as for an ordinary terminal.
+
+Next step: try the phone app and one notification on a real iPhone, and a reply
+to a throwaway background session on Windows.
+
 ## 2026-12-25: reply to Claude in an ordinary Windows terminal
 
 Tested on Windows 11 with throwaway sessions: a one-line reply, a reply with
@@ -23,8 +47,6 @@ Known limits:
 
 - Sessions that `claude remote-control` starts run with `--print` and have no
   terminal. They cannot get a reply this way.
-- Claude background sessions (`kind: "bg"`) have a hidden terminal, held by a
-  `--bg-pty-host` process. They are read-only now. The same helper may work.
 - A send during an open question returns `unsupported`, not `dialog_open`.
 - After a cancelled question the session showed as waiting for about 14 seconds.
 - Emoji in the screen text show as a replacement character.

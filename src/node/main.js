@@ -16,13 +16,15 @@ const { createRegistry } = require('./registry');
 const { createProjects } = require('./projects');
 const { createCatalog } = require('./catalog');
 const { createPeers } = require('./peers');
+const { createLater } = require('./later');
+const { createPush } = require('./push');
 const { createServer } = require('./server');
 const { createRepoInfo } = require('./repo');
 const { projectRoot } = require('../main/model');
 
 const ADAPTER_NAME_RE = /^[a-z0-9-]+$/;
 const { createWorkflow } = require('./workflow');
-const REQUIRED_ROUTES = ['./routes/workflow.js', './routes/pairing.js', './routes/sessions.js', './routes/projects.js'];
+const REQUIRED_ROUTES = ['./routes/workflow.js', './routes/pairing.js', './routes/sessions.js', './routes/projects.js', './routes/phone.js'];
 const OPTIONAL_ROUTES = ['./routes/hook.js', './routes/inspect.js', './routes/browser.js'];
 
 function createRootOf(home) {
@@ -91,6 +93,11 @@ function buildNode({ env = process.env, home = os.homedir(), platform = process.
   const catalog = createCatalog({ projects, home, since: config.projectsSince, notesDir: config.projectNotes });
   const peers = createPeers({ store, node: config.name, bus });
 
+  const later = createLater({ store });
+  // Every session of every linked computer, with what the person put away.
+  const everySession = async () => later.annotate((await peers.aggregate('sessions', { node: config.name, sessions: await registry.list() })).sessions);
+  const push = createPush({ store, bus, list: everySession, devices: auth.devices });
+
   const repo = createRepoInfo({ changed: () => bus.emit('event', { type: 'repo.changed' }) });
 
   const optMod = (rel, fnName, opts) => {
@@ -115,7 +122,7 @@ function buildNode({ env = process.env, home = os.homedir(), platform = process.
 
   const ctx = {
     node: config.name, config, store, auth, registry, projects, catalog, workflow, repo,
-    adapters: adaptersMap, peers, ports, telemetry, search, diff, markdown, bus,
+    adapters: adaptersMap, peers, later, push, everySession, ports, telemetry, search, diff, markdown, bus,
   };
   const server = createServer({
     ctx,
@@ -134,11 +141,13 @@ function buildNode({ env = process.env, home = os.homedir(), platform = process.
     // Peer discovery is only useful while a local dashboard is watching.
     bus.on('watch', (visible) => visible ? peers.start() : peers.stop());
     const { port } = await server.listen(config.port);
+    push.start();
     store.write('node.json', { port, pid: process.pid, node: config.name, startedAt: Date.now() });
     return { port };
   }
 
   async function stop() {
+    push.stop();
     peers.stop();
     await registry.stop();
     await server.close();

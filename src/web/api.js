@@ -28,7 +28,7 @@
       const headers = buildHeaders(body !== undefined ? { 'Content-Type': 'application/json' } : null);
       if (headers) opts.headers = headers;
       if (body !== undefined) opts.body = JSON.stringify(body);
-      const res = await fetchFn(base + url, opts);
+      const res = await fetchFn(base + url, opts).catch(() => { throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); });
       let json = null;
       try {
         json = await res.json();
@@ -163,6 +163,11 @@
       pressKey: (id, key, mark) => req('POST', '/v1/sessions/' + enc(id) + '/key', { key, mark }),
       projectHome: (key, node) => req('GET', '/v1/projects/' + enc(key) + '/home' + qs({ node })),
       pinProject: (key, node, pinned) => req('POST', '/v1/projects/' + enc(key) + '/pin', { node, pinned }),
+      archiveProject: (key, node, archived) => req('POST', '/v1/projects/' + enc(key) + '/archive', { node, archived }),
+      later: (id, kind, until) => req('POST', '/v1/sessions/' + enc(id) + '/later', { kind, ...(until ? { until } : {}) }),
+      push: () => req('GET', '/v1/push'),
+      setPush: (body) => req('POST', '/v1/push', body),
+      dropPush: () => req('DELETE', '/v1/push'),
       connect: (role) => req('POST', '/v1/connect', { role }),
       addPeer: (url, code) => req('POST', '/v1/peers', { url, code }),
       startSession: (body) => req('POST', '/v1/sessions', body),

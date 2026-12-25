@@ -9,9 +9,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { readTranscript, readTail, parseTranscript, parseCodex, parsePi } = require('./transcript');
 const { readNext } = require('./project-home');
+const { git } = require('./repo');
 
 const DAY = 24 * 3600 * 1000;
 const FRESH_MS = 60 * 1000;
+const DAYS = 14; // length of the activity strip
+const GIT_AT_ONCE = 6;
 const TRIES = 3; // the newest conversation can be empty
 const ABOUT_FILES = ['README.md', 'SPEC.md', 'PLAN.md', 'NOTES.md', 'AGENTS.md', 'CLAUDE.md'];
 // Folders of tools and headless workers, not of a person's projects.
@@ -49,7 +52,18 @@ async function describe(root, notesDir) {
   return '';
 }
 
-function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 * DAY, notesDir = '', now = Date.now, ignore = IGNORE } = {}) {
+// Branch, unsaved changes and the days of recent commits.
+async function gitState(root, since, gitFn) {
+  const ask = (...args) => gitFn(['--no-optional-locks', '-C', root, ...args]).catch(() => '');
+  const status = await ask('status', '--porcelain', '--branch');
+  if (!status) return null;
+  const [head, ...files] = status.split(/\r?\n/);
+  const ahead = +(/\[ahead (\d+)/.exec(head)?.[1] || 0);
+  const commits = (await ask('log', '--no-merges', `--since=${new Date(since).toISOString()}`, '--format=%ct')).split(/\s+/).filter(Boolean).map((s) => s * 1000);
+  return { info: { branch: head.replace(/^## (No commits yet on )?/, '').replace(/(\.\.\.| ).*$/, ''), changes: files.length, ...(ahead ? { ahead } : {}) }, commits };
+}
+
+function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 * DAY, notesDir = '', now = Date.now, ignore = IGNORE, gitFn = git } = {}) {
   const heads = new Map(); // conversation file -> its folder
   const cards = new Map(); // folder -> { stamp, last }
   let running = null;
@@ -70,8 +84,9 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
         const at = (await fs.stat(file).catch(() => null))?.mtimeMs || 0;
         if (at >= since) files.push({ file, at, vendor });
       }
+      const ats = files.map((f) => f.at);
       return Promise.all(files.sort((a, b) => b.at - a.at).slice(0, TRIES)
-        .map(async (f) => ({ ...f, cwd: await folderOf(f.file, /"cwd":"((?:[^"\\]|\\.)+)"/) })));
+        .map(async (f, i) => ({ ...f, ats: i ? [] : ats, cwd: await folderOf(f.file, /"cwd":"((?:[^"\\]|\\.)+)"/) })));
     }))).flat();
   }
 
@@ -83,8 +98,8 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
         .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop();
       const { DatabaseSync } = require('node:sqlite');
       db = new DatabaseSync(path.join(dir, latest), { readOnly: true });
-      return db.prepare(`SELECT cwd, rollout_path AS file, max(recency_at_ms) AS at, source NOT IN ('cli', 'vscode') AS worker
-        FROM threads WHERE recency_at_ms >= ? GROUP BY cwd, worker`).all(since).map((t) => ({ ...t, vendor: 'codex' }));
+      return db.prepare(`SELECT cwd, rollout_path AS file, max(recency_at_ms) AS at, group_concat(recency_at_ms) AS ats, source NOT IN ('cli', 'vscode') AS worker
+        FROM threads WHERE recency_at_ms >= ? GROUP BY cwd, worker`).all(since).map((t) => ({ ...t, ats: t.ats.split(',').map(Number), vendor: 'codex' }));
     } catch { return []; } finally { db?.close(); }
   }
 
@@ -110,6 +125,13 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
       byRoot.get(project.root).push(talk);
     }
     const saved = projects.list();
+    const midnight = new Date(now()).setHours(0, 0, 0, 0);
+    const dayOf = (at) => DAYS - 1 - Math.max(0, Math.ceil((midnight - at) / DAY));
+    const states = new Map();
+    const queue = [...saved];
+    await Promise.all(Array.from({ length: GIT_AT_ONCE }, async () => {
+      for (let p; (p = queue.pop());) states.set(p.root, await gitState(p.root, midnight - (DAYS - 1) * DAY, gitFn));
+    }));
     await Promise.all(saved.map(async (project) => {
       const own = (byRoot.get(project.root) || []).sort((a, b) => b.at - a.at);
       // Prefer what a person said over what one agent told another.
@@ -124,9 +146,12 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
       const last = cards.get(project.root)?.last || project.card?.last || null;
       // A folder that only holds other projects is not one itself.
       const holds = saved.some((p) => p.root.startsWith(project.root + path.sep)) && !(await fs.stat(path.join(project.root, '.git')).catch(() => null));
+      const repo = states.get(project.root);
+      const days = Array(DAYS).fill(0);
+      for (const at of [...own.flatMap((t) => t.ats), ...(repo?.commits || [])]) if (dayOf(at) >= 0) days[dayOf(at)]++;
       projects.setCard(project.key, {
         about: about || project.card?.about || '', last, next: next ? plain(next.text, 260) : '',
-        at: Math.max(0, project.card?.at || 0, ...own.map((t) => t.at)), ...(holds ? { holds } : {}),
+        at: Math.max(0, project.card?.at || 0, ...own.map((t) => t.at)), days, ...(repo ? { git: repo.info } : {}), ...(holds ? { holds } : {}),
       });
     }));
     done = now();

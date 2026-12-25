@@ -136,11 +136,12 @@ function createProjects({
     return true;
   }
 
-  function pin(key, on) {
+  // flag is `pinned` or `archived`.
+  function mark(key, flag, on) {
     const items = readList();
     const project = items.find((p) => p.key === key);
     if (!project) return null;
-    project.pinned = on;
+    project[flag] = on;
     writeList(items);
     emitEvent({ type: 'project.upsert', project });
     return project;
@@ -181,7 +182,7 @@ function createProjects({
     add,
     list,
     remove,
-    pin,
+    mark,
     ensure,
     setCard,
     ensureFromSessions,

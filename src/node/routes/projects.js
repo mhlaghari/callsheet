@@ -9,6 +9,18 @@ function notFoundError() {
   return err;
 }
 
+// A computer that asks waits 4 seconds at most, and Git can be slow in a large
+// folder. Answer with the saved list then, and tell the page when the scan ends.
+const WAIT_MS = 2000;
+async function refreshSoon({ catalog, bus }) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, WAIT_MS, true); });
+  const scan = catalog.refresh();
+  const isLate = await Promise.race([scan, late]);
+  clearTimeout(timer);
+  if (isLate) scan.then(() => bus.emit('event', { type: 'project.upsert' }), () => {});
+}
+
 const routes = [
   {
     method: 'GET',
@@ -16,7 +28,7 @@ const routes = [
     role: 'device',
     async handler(req) {
       const { ctx, query } = req;
-      if (query?.fresh) await ctx.catalog?.refresh();
+      if (query?.fresh && ctx.catalog) await refreshSoon(ctx);
       const payload = {
         node: ctx.node,
         projects: ctx.projects.list(),
@@ -50,19 +62,19 @@ const routes = [
       return { status: 200, json: { project, ...home, recent } };
     },
   },
-  {
+  ...['pinned', 'archived'].map((flag) => ({
     method: 'POST',
-    path: '/v1/projects/:key/pin',
+    path: flag === 'pinned' ? '/v1/projects/:key/pin' : '/v1/projects/:key/archive',
     role: 'device',
     async handler(req) {
       const { ctx, body, params } = req;
       const fwd = await ctx.peers?.forwardIfRemote(req);
       if (fwd) return fwd;
-      const project = ctx.projects.pin(params.key, body?.pinned === true);
+      const project = ctx.projects.mark(params.key, flag, body?.[flag] === true);
       if (!project) throw notFoundError();
       return { status: 200, json: project };
     },
-  },
+  })),
   {
     method: 'POST',
     path: '/v1/projects',

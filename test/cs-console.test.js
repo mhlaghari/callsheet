@@ -51,6 +51,15 @@ test('sessions outside a Windows terminal stay read-only', async (t) => {
   }
 });
 
+test('a background session has a hidden terminal, other SDK sessions have none', async (t) => {
+  const { registry, requests, id } = setup(t, { record: { entrypoint: 'sdk-cli', kind: 'bg' } });
+  assert.equal((await registry.list())[0].caps.send, true);
+  await registry.send(id, 'go on');
+  assert.equal(requests[0].text, 'go on');
+  const other = setup(t, { record: { entrypoint: 'sdk-cli', kind: 'interactive' } });
+  assert.equal((await other.registry.list())[0].caps.send, false);
+});
+
 test('nothing is typed into an open question or after the agent left', async (t) => {
   const { con, requests, save, file } = setup(t);
   save({ status: 'waiting' });

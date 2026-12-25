@@ -291,3 +291,18 @@ test('11. win32: ERDC%20-%20Phase%202 keeps %20 literally without URL decoding',
   const p = projects.add('C:\\Projects\\ERDC%20-%20Phase%202');
   assert.equal(p.name, 'ERDC%20-%20Phase%202');
 });
+
+test('a slow scan does not hold up the list, and is announced when it ends', async () => {
+  const { handler } = routes.find((r) => r.path === '/v1/projects');
+  const bus = new EventEmitter();
+  let finish;
+  const catalog = { refresh: () => new Promise((resolve) => { finish = resolve; }) };
+  const ctx = { node: 'mac', bus, catalog, projects: { list: () => [{ key: 'saved' }] } };
+  const started = Date.now();
+  const { json } = await handler({ ctx, query: { fresh: '1' } });
+  assert.equal(json.projects[0].key, 'saved');
+  assert.ok(Date.now() - started < 3500);
+  const told = new Promise((resolve) => bus.once('event', resolve));
+  finish();
+  assert.deepEqual(await told, { type: 'project.upsert' });
+});

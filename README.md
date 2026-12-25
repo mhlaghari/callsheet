@@ -1,20 +1,68 @@
+<p align="center"><img src="src/web/icon-192.png" width="96" alt="Callsheet icon"></p>
+
 # Callsheet
 
-One window for every coding agent on your computer. Callsheet finds the
-Claude Code, Codex, Antigravity, OpenCode and LLH sessions you already have,
-shows what each one is doing, and lets you answer from your desktop or phone.
+**One window for every coding agent you run. On your desk and on your phone.**
 
-This is an early preview. It is used on a Mac and on Windows 11. **Some
-parts do not work on Windows yet** (see `HANDOFF.md`), and it has not been
-tested on a real iPhone.
+You start one agent in a terminal, another in an app, a third on the office
+computer. An hour later one of them has waited 50 minutes for a "yes", and you
+no longer know which. Callsheet finds the sessions you already have, puts the
+ones that wait for you at the top, and lets you answer from one place.
 
-- **Agents:** conversations grouped by project, with the ones that wait for
-  you at the top.
-- **All projects:** what each project is, how it ended last time, what is next.
-- **Changes, docs, terminals, an issue board and a browser** beside the chat.
-- **Phone and other computers** over your own Tailscale network.
+On a film set, the call sheet says who is working today, where, and what is
+next. This one does that for your agents.
 
-Everything runs on your machine. Callsheet has no server and no account.
+![The Agents page: a session that needs a permission, and all others grouped by project](docs/agents.png)
+
+## Why it is useful
+
+- **You see who waits for you.** *Needs you*, then *Your turn*, then the rest.
+- **You keep your own tools.** Claude Code, Codex, Antigravity, OpenCode and
+  LLH, in the terminals you already use. No new agent and no new account.
+- **You answer where you are.** Reply, allow a command or start an agent from
+  the desktop, from your phone, or from another computer.
+- **You clear your list.** *Done* puts a session away until something new
+  happens. *Snooze* brings it back in an hour, tomorrow or when it asks.
+- **You remember every project.** The next step, unsaved changes and two weeks
+  of activity, also after an agent deleted its old conversations.
+- **It stays with you.** Everything runs on your computers. Callsheet has no
+  server of its own.
+
+```mermaid
+flowchart LR
+  subgraph A[Your computer]
+    T[Agents in your terminals] <--> C[Callsheet]
+  end
+  subgraph B[Your other computer]
+    U[Agents there] <--> D[Callsheet]
+  end
+  C <-->|your Tailscale network| D
+  C <--> W[Desktop window]
+  C <-->|your Tailscale network| P[Phone app]
+```
+
+### Every project on one page
+
+![The Projects page: one card for each project with its next step, state and activity](docs/projects.png)
+
+### The phone app
+
+![The phone app: the list, a conversation with an Allow button, and the projects](docs/phone.png)
+
+The pictures show invented projects.
+
+## What to expect
+
+This is an early preview. It is used on a Mac and on Windows 11.
+
+| | Mac | Windows |
+| --- | --- | --- |
+| Find sessions in any terminal | Claude Code, Codex, LLH, Antigravity | Claude Code |
+| Reply to sessions | in herdr-core and cmux | in herdr-core, and Claude in an ordinary terminal |
+| Start agents, Terminals view | with herdr-core | with herdr-core |
+
+The phone app was tested in a phone-sized browser, not yet on a real iPhone.
+`HANDOFF.md` lists the known gaps.
 
 ## Run
 
@@ -67,32 +115,51 @@ When an agent in herdr-core or cmux waits at a question, its terminal screen
 appears with buttons for the choices and keys. A key is sent only if the
 screen is still the one you saw.
 
-## All projects
+## Projects
 
-**All projects** lists every project an agent worked in, in this order: needs
-you, your turn, working now, this week, earlier. Each row says what the project
-is, how the last conversation ended and the next step. The rows are saved in
-`~/.stuntman/callsheet/projects.json`, so they stay when an agent deletes its
-old conversations. Text shown there can also be read on a paired phone.
+**Projects** has one card for each project an agent worked in. **Now** holds
+the ones that need you, wait for your turn or have a working agent. After them
+come this week, earlier and archived. A card shows the next step (or how the
+last conversation ended), unsaved and unpushed changes, and one bar per day for
+the commits and sessions of the last 14 days.
+
+The cards are saved in `~/.stuntman/callsheet/projects.json`, so they stay when
+an agent deletes its old conversations. Text shown there can also be read on a
+paired phone.
 
 The first scan goes back 30 days. In `~/.stuntman/callsheet/config.json`,
 `projectsSince` sets another date, and `projectNotes` names a folder of
 `<project>.md` files whose `description:` line replaces the README text.
 
-## Project page
+### One project
 
-Click a project name. The page shows the next step from the project's own
-notes, its agents, Git state, notes and recent sessions. **Start an agent on
+Click a card or a project name. The page shows the next step from the project's
+own notes, its agents, Git state, notes and recent sessions. **Start an agent on
 this** opens a new session with that next step. **Pin** keeps the project at
-the top. Projects are added when an agent runs in them.
+the top. **Archive** moves it to the end of the page.
 
 ## Phone and other computers
 
-Choose **Devices** in the sidebar. **Connect phone** shows a QR code. The phone
-needs the Tailscale app on the same account. The button publishes port 4600
-inside your tailnet with `tailscale serve`; other logins are refused. A paired
-phone can read, reply, press the choice keys and start agents, but only in
-folders that are already projects. Remove a device in the same dialog.
+Choose **Devices** in the sidebar, then **Connect phone** for a QR code. The
+phone needs the Tailscale app on the same account. The button publishes port
+4600 inside your tailnet with `tailscale serve`; other logins are refused.
+
+To install the app on an iPhone:
+
+1. Scan the code. Safari opens Callsheet.
+2. Tap **Share**, then **Add to Home Screen**.
+3. Open Callsheet from the home screen and enter the code there. An iPhone does
+   not share the login between Safari and the app.
+4. In **Settings**, turn on **Notifications**.
+
+A paired phone can read, reply, press the choice keys and start agents, but only
+in folders that are already projects. Slide a row to the left for Done and
+Snooze.
+
+**Notifications** arrive when an agent has waited for you for 20 seconds, so you
+can answer at the desk first. **Finished agents too** adds the ones that are
+your turn. Their text is encrypted on your computer for that one phone. The push
+service of Apple, Google, Mozilla or Microsoft passes it on and cannot read it.
 
 For another computer, install Callsheet and Tailscale there and choose
 **Show address and code**. Enter both on this computer. The Mac must be awake
@@ -103,6 +170,15 @@ see `tools/cs-service.js`.
 
 Requests for you are at the top, then **Your turn**: agents that finished and
 that you have not opened since. **Clear** empties it. Pinned projects are next.
+Sessions without news for two days fold away under **Older** or **Quiet
+projects**.
+
+**Done** (the check mark) puts a session away until it has something new.
+**Snooze** (the clock) hides it until the time you choose. It comes back earlier
+if it asks something or fails, but not when it only finishes. Both lists are at
+the end of the sidebar. This computer keeps them, so its paired phones show the
+same. A linked computer keeps its own list.
+
 After them, projects with a working agent come first, then the project with the latest turn. Sessions inside a project
 follow the same rule. The time on a row is the start or end of its last turn.
 
@@ -121,6 +197,8 @@ On Windows you can reply to sessions in herdr-core, and to Claude sessions in
 an ordinary terminal. For those, Callsheet types into that terminal with a
 small Python helper (`src/node/windows_console.py`). The same checks and the
 same warning about drafts apply. A terminal opened as administrator refuses.
+Claude background sessions have a hidden terminal and take a reply the same way;
+that part is not tested on Windows yet.
 Sessions that Remote Control started without a terminal stay read-only: reply
 to those in the Claude app.
 

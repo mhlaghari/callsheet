@@ -31,7 +31,7 @@ async function preview(target) {
         toolsets: { nsis: '1.2.1' },
         artifactName: 'Callsheet-${version}-preview-${os}-${arch}.${ext}',
         // The service runs in a separate Node process with worker threads.
-        asar: false, npmRebuild: false, files: ['src/**/*.js', 'src/**/*.css', 'src/**/*.html', 'src/**/*.webmanifest', 'src/**/*.woff2', 'src/**/*.txt', 'src/**/*.py'],
+        asar: false, npmRebuild: false, files: ['src/**/*.js', 'src/**/*.css', 'src/**/*.html', 'src/**/*.webmanifest', 'src/**/*.woff2', 'src/**/*.txt', 'src/**/*.png', 'src/**/*.py'],
         extraResources: [
           { from: path.join(root, 'bin'), to: 'bin', filter: ['stuntman_issues.py', 'stuntman_issue_rules.py'] },
           { from: fs.realpathSync(path.join(root, 'node_modules', '@xterm')), to: 'app/node_modules/@xterm',

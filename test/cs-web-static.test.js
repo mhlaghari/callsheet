@@ -56,7 +56,7 @@ test('index.html loads scripts in exact order', () => {
 test('index.html has zero inline scripts and zero style attributes', () => {
   const html = readWeb('index.html');
   const scriptTags = html.match(/<script\b[^>]*>/gi) || [];
-  assert.equal(scriptTags.length, 7);
+  assert.equal(scriptTags.length, 8);
   for (const tag of scriptTags) {
     assert.match(tag, /\bsrc=["'][^"']+["']/i, `inline script tag forbidden: ${tag}`);
   }

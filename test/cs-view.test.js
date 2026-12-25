@@ -252,7 +252,7 @@ test('15. renderPalette, renderTabbar, and Projects tab render expected actions 
   assertSafeAttrs(pal);
 
   const tabbar = renderTabbar({ tab: 'needs', sessions: [{ id: '1', state: 'needs_you' }] });
-  assert.ok(tabbar.includes('Sessions (1)'));
+  assert.ok(tabbar.includes('<span>Agents</span><b class="tab-count">1</b>'));
   assertSafeAttrs(tabbar);
 
   const projHtml = renderMain({
@@ -276,9 +276,10 @@ test('15. renderPalette, renderTabbar, and Projects tab render expected actions 
       { key: 'w', name: 'Holder', node: 'mac', root: '/w', card: card(now, { holds: true }) },
     ],
     sessions: [{ id: 'a', node: 'mac', cwd: '/w/busy', state: 'working', updatedAt: now }, { id: 'b', node: 'mac', cwd: '/w/asks', state: 'needs_you', updatedAt: now }] });
-  assert.deepEqual([...list.matchAll(/<h3>([^<]+)<|<strong>([^<]+)</g)].map((m) => m[1] || m[2]),
-    ['Needs you (1)', 'Asks', 'Working now (1)', 'Busy', 'Earlier (1)', 'Old']);
-  assert.ok(list.includes('A &lt;b&gt;tool&lt;/b&gt;') && list.includes('Fixed.') && list.includes('Ship it'));
+  assert.deepEqual([...list.matchAll(/<(?:h3|summary)>([^<]+) <|<strong>([^<]+)</g)].map((m) => m[1] || m[2]),
+    ['Now', 'Asks', 'Busy', 'Earlier', 'Old']);
+  assert.ok(list.includes('A &lt;b&gt;tool&lt;/b&gt;') && list.includes('<b>Next</b> Ship it'));
+  assert.ok(!list.includes('Fixed.'), 'one line per project');
   assertSafeAttrs(list);
 });
 
@@ -352,10 +353,10 @@ test('17. sessions group under their project, worktrees included, with a start b
 
 test('17a. busy projects come first, then the latest turn, and requests stay on top', () => {
   const row = (title, state, updatedAt) => ({ id: title, node: 'mac', vendor: 'claude', title, state, updatedAt, cwd: `/w/${title.split('-')[0]}`, caps: {} });
-  const html = renderMain({ tab: 'sessions', sessions: [
+  const html = renderMain({ tab: 'sessions', now: 100, sessions: [
     row('alpha-old', 'idle', 10), row('beta-old', 'idle', 20), row('beta-new', 'idle', 90), row('gamma-busy', 'working', 5), row('delta-ask', 'needs_you', 1),
   ] });
-  assert.deepEqual([...html.matchAll(/class="s-row[^>]*data-key="([^"]+)/g)].map((m) => m[1]), ['delta-ask', 'gamma-busy', 'beta-new', 'beta-old', 'alpha-old']);
+  assert.deepEqual([...html.matchAll(/class="s-item" data-key="([^"]+)/g)].map((m) => m[1]), ['delta-ask', 'gamma-busy', 'beta-new', 'beta-old', 'alpha-old']);
 });
 
 test('17b. replies render as Markdown, prompts as text, and tool calls fold into one step list', () => {

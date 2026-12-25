@@ -8,9 +8,12 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  // Snoozed or done. One that came back from a snooze is `back`, and listed again.
+  const putAway = (s) => Boolean(s.later && s.later.kind !== 'back');
+
   function needsYou(sessions) {
     return (Array.isArray(sessions) ? sessions : [])
-      .filter((s) => s && s.state === 'needs_you')
+      .filter((s) => s && s.state === 'needs_you' && !putAway(s))
       .slice()
       .sort((a, b) => {
         const sa = Number.isFinite(a.needs && a.needs.since) ? a.needs.since : (Number(a.updatedAt) || 0);
@@ -115,11 +118,13 @@
     return `${Math.floor(hrs / 24)}d`;
   }
 
+  const ago = (ts, now) => { const age = formatAge(ts, '', now); return age === 'now' ? 'just now' : age && `${age} ago`; };
+
   const VENDORS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', opencode: 'OpenCode', llh: 'LLH' };
 
   const ERRORS = {
     internal: 'Something went wrong on the host. Try again.',
-    unavailable: 'The Callsheet service is not responding.',
+    unavailable: 'Your computer did not answer. Check that it is awake and Callsheet runs.',
     not_a_repo: 'This folder is not a git repository.',
     folder_missing: 'This folder does not exist on the host.',
     no_terminal: 'herdr-core is not connected, so no terminal can be opened.',
@@ -148,6 +153,9 @@
     still_running: 'Not moved. Claude did not close within 10 seconds. Check its terminal.',
     move_unfinished: 'The session was closed but did not open here. Find it in Search and choose Resume.',
     stale: 'That request was already answered.',
+    push_denied: 'Notifications are blocked for Callsheet. Allow them in the settings of your phone.',
+    push_failed: 'The notification service did not accept this phone. Try again.',
+    bad_subscription: 'This browser uses a notification service that Callsheet does not know.',
     bad_picture: 'That file is not a picture. Use PNG, JPEG, GIF or WebP.',
     too_large: 'That file is too large.',
     forbidden_path: 'Not opened. That file is outside this project.',
@@ -183,12 +191,24 @@
     return s.carrier && s.carrier.kind === 'hc' ? s.carrier.id : '';
   }
 
+  const ICONS = {
+    agents: '<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>',
+    projects: '<rect x="3" y="4" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="4" width="7.5" height="7.5" rx="2"/><rect x="3" y="14" width="7.5" height="6" rx="2"/><rect x="13.5" y="14" width="7.5" height="6" rx="2"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    snooze: '<circle cx="12" cy="12.5" r="8"/><path d="M12 8v5l3 2"/>',
+    back: '<path d="M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 12"/>',
+  };
+  const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
   const canStart = (me) => me?.role === 'local' || me?.role === 'device';
 
   // Agents that finished while you were elsewhere. Opening one and leaving it marks it as seen.
   function yourTurn(sessions, seen, now) {
     if (!seen) return [];
-    return (sessions || []).filter((s) => s.state === 'idle' && Number(s.updatedAt) > (seen[s.id] ?? now - 12 * 3600000))
+    return (sessions || []).filter((s) => (s.later ? s.later.kind === 'back' && !['needs_you', 'working'].includes(s.state) : s.state === 'idle' && Number(s.updatedAt) > (seen[s.id] ?? now - 12 * 3600000)))
       .sort((a, b) => b.updatedAt - a.updatedAt || String(a.id).localeCompare(String(b.id)));
   }
 
@@ -394,20 +414,50 @@
     const terminal = st.desktop && terminalOf(sel);
     const branch = sel.branch ? `<span class="branch" title="${sel.worktree ? 'Isolated worktree' : 'Branch'}">${esc(sel.branch)}${sel.worktree ? ' · worktree' : ''}</span>` : '';
     const views = st.wide
-      ? [['diff', 'Changes'], ['docs', 'Docs']].map(([id, lbl]) => `<button type="button" class="btn btn-sm${st.panel === id ? ' active' : ''}" data-action="panel" data-val="${id}" aria-pressed="${st.panel === id}">${lbl}</button>`).join('')
-      : '<button type="button" class="btn btn-sm" data-action="tab" data-val="preview">Preview</button>';
+      ? [['diff', 'Changes'], ['docs', 'Docs']].map(([id, lbl]) => `<button type="button" class="btn btn-sm${st.panel === id ? ' active' : ''}" data-action="panel" data-val="${id}" aria-pressed="${st.panel === id}">${lbl}</button>`).join('') : '';
+    const extras = renderPorts(sel.ports) +
+      (terminal ? `<button type="button" class="btn btn-sm" data-action="open-terminal" data-id="${esc(terminal)}">Terminal</button>` : '') +
+      (canMove(sel, st.me) ? '<button type="button" class="btn btn-sm" data-action="move" title="Run this session here instead of in its own terminal">Move to Callsheet</button>' : '') +
+      (sel.cwd ? '<button type="button" class="btn btn-sm" data-action="handoff" title="Continue this task in another agent">Hand off</button>' : '');
     return `<section class="d-main" data-key="${esc(sel.id)}"><div class="d-main-head"><button type="button" class="btn btn-sm back" data-action="back" aria-label="All sessions">‹</button><div class="d-main-head-info">` +
       `<div class="d-main-title"><span class="s-dot ${stateClass(sel)}" title="${esc(STATE_LABEL[sel.state] || sel.state)}"></span><span class="d-name">${esc(sel.title || proj.name)}</span></div>` +
       `<div class="d-main-path" title="${esc(sel.cwd || '')}"><span>${esc(proj.name)}</span>${branch}${vendorTag(sel.vendor)}${remoteTag(sel)}${machineNames(st).size > 1 ? nodeBadge(sel.node) : ''}</div></div>` +
-      `<div class="d-main-actions">${renderPorts(sel.ports)}` +
-      (terminal ? `<button type="button" class="btn btn-sm" data-action="open-terminal" data-id="${esc(terminal)}">Terminal</button>` : '') +
-      (canMove(sel, st.me) ? '<button type="button" class="btn btn-sm" data-action="move" title="Run this session here instead of in its own terminal">Move to Callsheet</button>' : '') +
-      (sel.cwd ? '<button type="button" class="btn btn-sm" data-action="handoff" title="Continue this task in another agent">Hand off</button>' : '') +
-      `${views}</div></div>` +
+      `<div class="d-main-actions">${renderAway(sel)}${st.wide ? extras + views : extras && `<details class="more"><summary aria-label="More">⋯</summary><div>${extras}</div></details>`}</div></div>` +
+      (st.wide ? '' : renderSubnav('chat')) +
       `<div class="d-main-scroll">${renderMessages(st, sel)}${renderPermCard(sel, acts, st)}</div></section>`;
   }
 
+  // Done and Snooze, or the way back.
+  function renderAway(s) {
+    const b = (action, name, label, tip) => `<button type="button" class="away-btn" data-action="${action}" data-id="${esc(s.id)}" title="${tip}" aria-label="${label}">${icon(name)}</button>`;
+    if (putAway(s)) return b('wake', 'back', 'Bring back', 'Put this session back in the list');
+    return (s.state === 'working' ? '' : b('done', 'done', 'Done', 'Done. It comes back when something new happens.')) +
+      b('snooze', 'snooze', 'Snooze', 'Hide this session until later');
+  }
+
+  // On a phone, the parts of one session. On a wide screen they are beside the chat.
+  function renderSubnav(on) {
+    return `<nav class="segs subnav">${[['chat', 'Chat'], ['diff', 'Changes'], ['docs', 'Docs'], ['preview', 'Preview']]
+      .map(([id, lbl]) => `<button type="button" class="seg${id === on ? ' active' : ''}" data-action="sub" data-val="${id}">${lbl}</button>`).join('')}</nav>`;
+  }
+
+  function renderSubHead(st) {
+    if (st.wide) return '';
+    const sel = selectedOf(st);
+    const p = st.project && (st.projects || []).find((x) => x.key === st.project.key && x.node === st.project.node);
+    return `<div class="sub-head"><div class="d-main-head"><button type="button" class="btn btn-sm back" data-action="sub" data-val="${p ? 'project' : 'chat'}" aria-label="Back">‹</button><div class="d-main-title"><span class="d-name">${esc(p ? p.name : sel?.title || 'Session')}</span></div></div>${p ? '' : renderSubnav(st.tab)}</div>`;
+  }
+
   const BUCKET = { working: 0, idle: 1, error: 2 };
+
+  const OLD = 2 * 24 * 3600000; // a quiet session folds away after this
+
+  const until = (ts, now) => {
+    if (!ts) return 'until it asks';
+    const d = new Date(ts);
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return ts - now < 20 * 3600000 ? `until ${time}` : `until ${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+  };
 
   const projectButton = (p, cls) => `<button type="button" class="${cls}" data-action="open-project" data-id="${esc(p.key)}" data-node="${esc(p.node)}" title="Open project page">${esc(p.name)}</button>`;
 
@@ -421,23 +471,26 @@
       `<button type="button" class="filter-pill${nf === k ? ' active' : ''}" data-action="filter-node" data-val="${esc(k)}">${esc(lbl)}</button>`
     )).join('');
     const local = canStart(st.me);
+    const now = st.now ?? Date.now();
 
     const row = (s, project, named) => {
       const needs = s.state === 'needs_you';
       const sub = needs && s.needs && (s.needs.summary || s.needs.fullCommand || s.needs.tool);
-      return `<button type="button" class="s-row ${stateClass(s)}${needs ? ' needs-row' : ''}${s.id === st.selectedId && !st.project ? ' selected' : ''}" data-key="${esc(s.id)}" data-action="select-session" data-id="${esc(s.id)}">` +
-        `<span class="s-top"><span class="s-dot" title="${esc(STATE_LABEL[s.state] || s.state || '')}"></span><span class="s-proj">${esc(s.title || project)}</span><span class="s-time">${esc(formatAge(s.updatedAt, s.elapsed, st.now))}</span></span>` +
+      return `<div class="s-item" data-key="${esc(s.id)}"><button type="button" class="s-row ${stateClass(s)}${needs ? ' needs-row' : ''}${s.id === st.selectedId ? ' selected' : ''}" data-action="select-session" data-id="${esc(s.id)}">` +
+        `<span class="s-top"><span class="s-dot" title="${esc(STATE_LABEL[s.state] || s.state || '')}"></span><span class="s-proj">${esc(s.title || project)}</span><span class="s-time">${esc(s.later?.kind === 'snooze' ? until(s.later.until, now) : formatAge(s.updatedAt, s.elapsed, st.now))}</span></span>` +
         `<span class="s-mid">${named ? `<span>${esc(project)}</span>` : ''}${vendorTag(s.vendor)}${remoteTag(s)}${s.worktree ? `<span class="branch">${esc(s.branch)}</span>` : ''}${names.size > 1 ? nodeBadge(s.node) : ''}</span>` +
-        (sub ? `<span class="s-sub">${esc(sub)}</span>` : '') + '</button>';
+        (sub ? `<span class="s-sub">${esc(sub)}</span>` : '') + `</button><span class="s-acts">${renderAway(s)}</span></div>`;
     };
+    // A closed list, for what does not need you now.
+    const fold = (key, label, rows, body) => (rows.length ? `<details class="fold" data-key="${esc(key)}"><summary>${label} <small>${rows.length}</small></summary>${body}</details>` : '');
 
-    const turn = yourTurn(all, st.seen, st.now ?? Date.now());
+    const turn = yourTurn(all, st.seen, now);
     const groups = new Map();
     for (const p of st.focus ? [] : st.projects || []) {
       if (p.pinned && (nf === 'all' || nf === p.node)) groups.set(p.name.toLowerCase(), { ...p, local: p.node === st.me?.node, rows: [] });
     }
     for (const s of all) {
-      if (s.state === 'needs_you' || turn.includes(s)) continue;
+      if (s.state === 'needs_you' || putAway(s) || turn.includes(s)) continue;
       const p = projectOf(s, st.projects);
       const key = p.name.toLowerCase();
       if (!groups.has(key)) groups.set(key, { ...p, local: s.node === st.me?.node, rows: [] });
@@ -447,20 +500,31 @@
     const turnAt = (s) => (s.state === 'working' ? Infinity : Number(s.updatedAt) || 0);
     const newest = (a, b) => (a === b ? 0 : b - a);
     const latest = (g) => Math.max(0, ...g.rows.map(turnAt));
-    const projects = [...groups.values()].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || newest(latest(a), latest(b)) || a.name.localeCompare(b.name)).map((g) => {
+    const isOld = (s) => s.state !== 'working' && s.id !== st.selectedId && now - (Number(s.updatedAt) || 0) > OLD;
+    const isQuiet = (g) => !g.pinned && g.rows.every(isOld);
+    const groupHtml = (g) => {
       g.rows.sort((a, b) => (BUCKET[a.state] ?? 3) - (BUCKET[b.state] ?? 3) || newest(turnAt(a), turnAt(b)) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)));
       const add = local && g.local && g.root
         ? `<button type="button" class="group-add" data-action="new-session" data-id="${esc(g.root)}" title="New session in ${esc(g.name)}" aria-label="New session in ${esc(g.name)}">+</button>` : '';
-      return `<section class="group" data-key="p-${esc(g.name)}"><div class="group-label">${g.key ? projectButton(g, 'group-name') : `<span>${esc(g.name)}</span>`}${g.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${add}</div>${g.rows.map((s) => row(s, g.name)).join('')}</section>`;
-    }).join('');
-    const urgent = ny.length ? `<section class="group group-urgent" data-key="needs"><div class="group-label urgent"><span>Needs You (${ny.length})</span><button type="button" class="next-need" data-action="next-need" title="Next request (${esc(st.mod || '⌘')}⇧U)">Next</button></div>${ny.map((s) => row(s, projectOf(s, st.projects).name, true)).join('')}</section>` : '';
-    const waiting = turn.length ? `<section class="group" data-key="turn"><div class="group-label turn"><span>Your turn (${turn.length})</span><button type="button" class="next-need" data-action="seen-all" title="Move these back to their projects">Clear</button></div>${turn.map((s) => row(s, projectOf(s, st.projects).name, true)).join('')}</section>` : '';
+      const old = isQuiet(g) ? [] : g.rows.filter(isOld);
+      const list = (rows) => rows.map((s) => row(s, g.name)).join('');
+      return `<section class="group" data-key="p-${esc(g.name)}"><div class="group-label">${g.key ? projectButton(g, 'group-name') : `<span>${esc(g.name)}</span>`}${g.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${add}</div>${list(g.rows.filter((s) => !old.includes(s)))}${fold(`old-${g.name}`, 'Older', old, list(old))}</section>`;
+    };
+    const sorted = [...groups.values()].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || newest(latest(a), latest(b)) || a.name.localeCompare(b.name));
+    const quiet = sorted.filter(isQuiet);
+    const named = (rows) => rows.map((s) => row(s, projectOf(s, st.projects).name, true)).join('');
+    const kept = (kind) => all.filter((s) => putAway(s) && s.later.kind === kind).sort((a, b) => (a.later.until || Infinity) - (b.later.until || Infinity) || b.updatedAt - a.updatedAt);
+    const projects = sorted.filter((g) => !isQuiet(g)).map(groupHtml).join('') +
+      fold('quiet', 'Quiet projects', quiet, quiet.map(groupHtml).join('')) +
+      fold('snoozed', 'Snoozed', kept('snooze'), named(kept('snooze'))) + fold('done', 'Done', kept('done'), named(kept('done')));
+    const urgent = ny.length ? `<section class="group group-urgent" data-key="needs"><div class="group-label urgent"><span>Needs You (${ny.length})</span><button type="button" class="next-need" data-action="next-need" title="Next request (${esc(st.mod || '⌘')}⇧U)">Next</button></div>${named(ny)}</section>` : '';
+    const waiting = turn.length ? `<section class="group" data-key="turn"><div class="group-label turn"><span>Your turn (${turn.length})</span><button type="button" class="next-need" data-action="seen-all" title="Move these back to their projects">Clear</button></div>${named(turn)}</section>` : '';
 
     return `<aside class="d-sidebar"><div class="d-side-head"><div class="side-title">` +
       (st.wide ? '<strong class="wordmark">CALLSHEET</strong>' : '') +
       (local ? `<button type="button" class="btn btn-primary new-session" data-action="new-session" title="${esc(st.mod || '⌘')}N">New session</button>` : '') + '</div>' +
       (st.wide ? `<button type="button" class="side-search" data-action="palette-open"><span>Search</span><kbd>${esc(st.shortcut || '⌘K')}</kbd></button>` +
-        `<button type="button" class="side-projects${st.tab === 'projects' ? ' active' : ''}" data-action="tab" data-val="projects"><span>All projects</span><small>${(st.projects || []).filter((p) => !p.card?.holds).length || ''}</small></button>` : '') +
+        (st.desktop ? '' : '<button type="button" class="side-projects" data-action="tab" data-val="projects">Projects</button>') : '') +
       (st.focus ? `<button type="button" class="focus-exit" data-action="focus" title="Show all sessions">Only ${esc(st.focus.name)} <span>Show all</span></button>` : '') +
       `<div class="filter-pills" ${names.size < 2 ? 'hidden' : ''} role="group" aria-label="Filter by machine">${pills}</div></div>` +
       `<div class="d-side-list">${urgent}${waiting}${projects}${all.length || st.loaded === false ? '' : '<div class="empty">No agents running.</div>'}</div></aside>`;
@@ -520,7 +584,7 @@
     if (st.activeDoc) {
       const content = st.activeDoc.content || '';
       const html = mdLib ? mdLib.renderMarkdown(content) : esc(content);
-      return `<section class="d-main" data-key="${esc(st.activeDoc.path)}"><div class="d-main-head"><button type="button" class="btn btn-sm" data-action="open-doc" data-id="" data-val="">‹ All docs</button><div class="d-main-path">${esc(baseName(st.activeDoc.path))}</div></div>` +
+      return `<section class="d-main" data-key="${esc(st.activeDoc.path)}"><div class="d-main-head">${st.project ? '' : '<button type="button" class="btn btn-sm" data-action="open-doc" data-id="" data-val="">‹ All docs</button>'}<div class="d-main-path">${esc(baseName(st.activeDoc.path))}</div></div>` +
         `<div class="d-main-scroll"><article class="md-doc" data-doc="${esc(st.activeDoc.path)}">${html || '<p>This document is empty.</p>'}</article></div></section>`;
     }
     const list = (Array.isArray(st.docsList) ? st.docsList : []).map((d) => {
@@ -533,8 +597,8 @@
 
   // Beside the conversation on a wide screen, so you can read both.
   function renderPanel(st) {
-    if (!st.panel || !selectedOf(st)) return '';
-    const tabs = [['diff', 'Changes'], ['docs', 'Docs']].map(([id, lbl]) => `<button type="button" class="panel-tab${st.panel === id ? ' active' : ''}" data-action="panel-tab" data-val="${id}">${lbl}</button>`).join('');
+    if (!st.panel || !(st.project || selectedOf(st))) return '';
+    const tabs = st.project ? '<span class="panel-tab active">Docs</span>' : [['diff', 'Changes'], ['docs', 'Docs']].map(([id, lbl]) => `<button type="button" class="panel-tab${st.panel === id ? ' active' : ''}" data-action="panel-tab" data-val="${id}">${lbl}</button>`).join('');
     return `<aside class="d-panel" data-key="${esc(st.panel)}"><div class="panel-tabs">${tabs}<button type="button" class="panel-x" data-action="panel" data-val="${esc(st.panel)}" aria-label="Close panel">×</button></div>${st.panel === 'diff' ? renderDiff(st) : renderDocs(st)}</aside>`;
   }
 
@@ -551,63 +615,96 @@
       `<div class="d-main-scroll">${imgHtml}${errs.length ? `<section class="card"><h3>Console errors (${errs.length})</h3>${errList}</section>` : ''}</div></section>`;
   }
 
-  // Every project an agent worked in, the ones that wait for you first.
-  function renderProjects(st) {
-    const sessions = Array.isArray(st.sessions) ? st.sessions : [];
-    const now = st.now ?? Date.now();
-    const turn = new Set(yourTurn(sessions, st.seen, now).map((s) => s.id));
-    const many = new Set((st.projects || []).map((p) => p?.node)).size > 1;
-    const DAY = 24 * 3600000;
-    const items = (st.projects || []).filter((p) => p && !p.card?.holds).map((p) => {
-      const live = sessions.filter((s) => { const q = projectOf(s, st.projects); return q.key === p.key && q.node === p.node; });
-      const at = Math.max(p.card?.at || p.lastOpenedAt || 0, ...live.map((s) => Number(s.updatedAt) || 0));
-      const rank = live.some((s) => s.state === 'needs_you') ? 0 : live.some((s) => turn.has(s.id)) ? 1 : live.some((s) => s.state === 'working') ? 2 : now - at < 7 * DAY ? 3 : 4;
-      return { p, at, rank };
-    }).sort((a, b) => a.rank - b.rank || b.at - a.at || a.p.name.localeCompare(b.p.name));
-    const line = (label, text) => (text ? `<span class="proj-line"><b>${label}</b><span>${esc(text)}</span></span>` : '');
-    const row = ({ p, at }) => {
-      const c = p.card || {};
-      return `<button type="button" class="proj-row" data-key="${esc(p.node)}-${esc(p.key)}" data-action="open-project" data-id="${esc(p.key)}" data-node="${esc(p.node)}">` +
-        `<span class="proj-row-head"><strong>${esc(p.name)}</strong>${p.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${c.last ? vendorTag(c.last.vendor) : ''}${many ? nodeBadge(p.node) : ''}<small>${at ? `${esc(formatAge(at, '', now))} ago` : ''}</small></span>` +
-        `<span class="proj-about">${esc(c.about || 'No description in this folder yet.')}</span>` +
-        line('Last', c.last?.answer || c.last?.asked) + line('Next', c.next) + '</button>';
-    };
-    const groups = ['Needs you', 'Your turn', 'Working now', 'This week', 'Earlier'].map((title, rank) => {
-      const rows = items.filter((i) => i.rank === rank);
-      return rows.length ? `<section class="proj-group" data-key="g${rank}"><h3>${title} (${rows.length})</h3>${rows.map(row).join('')}</section>` : '';
+  // One bar per day, today at the right.
+  function renderActivity(days) {
+    if (!Array.isArray(days) || !days.some(Boolean)) return '';
+    const top = Math.max(...days);
+    const bars = days.map((n, i) => {
+      const h = n ? Math.max(4, Math.round((n / top) * 20)) : 2;
+      return `<rect x="${i * 6}" y="${20 - h}" width="4" height="${h}" rx="1"${n ? '' : ' class="none"'}/>`;
     }).join('');
-    return `<section class="d-main" data-key="projects"><div class="d-main-head"><div class="d-main-title">Projects</div></div><div class="d-main-scroll"><div class="projects">${groups || '<div class="empty">Projects appear here once an agent works in them.</div>'}</div></div></section>`;
+    return `<svg class="activity" viewBox="0 0 ${days.length * 6 - 2} 20" role="img" aria-label="Activity of the last ${days.length} days"><title>Commits and sessions per day, last ${days.length} days</title>${bars}</svg>`;
   }
 
-  // Where a project stands: the next step from its notes, then what is still open.
+  function monogram(name) {
+    const words = String(name).split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean);
+    const letters = words.length > 1 ? words[0][0] + words[1][0] : String(words[0] || name).slice(0, 2);
+    const hue = [...String(name)].reduce((h, ch) => ((h * 33) ^ ch.codePointAt(0)) >>> 0, 5381) % 6;
+    return `<i class="mono mono-${hue}" aria-hidden="true">${esc(letters.toUpperCase())}</i>`;
+  }
+
+  const inProject = (p, st) => (st.sessions || []).filter((s) => { const q = projectOf(s, st.projects); return q.key === p.key && q.node === p.node; });
+  const changesText = (git) => [git?.changes ? `${git.changes} unsaved` : '', git?.ahead ? `${git.ahead} to push` : ''].filter(Boolean).join(' · ');
+
+  // Every project an agent worked in, the ones that wait for you first.
+  function renderProjects(st) {
+    const now = st.now ?? Date.now();
+    const turn = new Set(yourTurn(st.sessions, st.seen, now).map((s) => s.id));
+    const many = new Set((st.projects || []).map((p) => p?.node)).size > 1;
+    const needle = String(st.projectQuery || '').trim().toLowerCase();
+    const items = (st.projects || []).filter((p) => p && !p.card?.holds && (!needle || `${p.name} ${p.card?.about || ''}`.toLowerCase().includes(needle))).map((p) => {
+      const own = inProject(p, st);
+      const live = own.filter((s) => !putAway(s));
+      const count = { needs: needsYou(live).length, turn: live.filter((s) => turn.has(s.id)).length, working: live.filter((s) => s.state === 'working').length };
+      const at = Math.max(p.card?.at || p.lastOpenedAt || 0, ...own.map((s) => Number(s.updatedAt) || 0));
+      const rank = count.needs ? 0 : count.turn ? 1 : count.working ? 2 : p.archived ? 5 : now - at < 7 * 24 * 3600000 ? 3 : 4;
+      return { p, at, rank, count };
+    }).sort((a, b) => a.rank - b.rank || Number(Boolean(b.p.pinned)) - Number(Boolean(a.p.pinned)) || b.at - a.at || a.p.name.localeCompare(b.p.name));
+
+    const card = ({ p, at, count }) => {
+      const c = p.card || {};
+      const chip = (n, cls, label) => (n ? `<span class="chip ${cls}"><i class="s-dot"></i>${n} ${label}</span>` : '');
+      const text = c.next || c.last?.answer || c.about;
+      return `<button type="button" class="proj-card" data-key="${esc(p.node)}-${esc(p.key)}" data-action="open-project" data-id="${esc(p.key)}" data-node="${esc(p.node)}" title="${esc(c.about || p.root)}">` +
+        `<span class="proj-top">${monogram(p.name)}<strong>${esc(p.name)}</strong>${p.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${many ? nodeBadge(p.node) : ''}<small>${esc(at ? formatAge(at, '', now) : '')}</small></span>` +
+        `<span class="proj-next">${text ? `<b>${c.next ? 'Next' : c.last?.answer ? 'Last' : 'About'}</b> ${esc(text)}` : ''}</span>` +
+        `<span class="proj-foot"><span class="chips">${chip(count.needs, 'st-needs', count.needs === 1 ? 'needs you' : 'need you')}${chip(count.turn, 'st-turn', 'your turn')}${chip(count.working, 'st-working', 'working')}` +
+        `${changesText(c.git) ? `<span class="chip">${esc(changesText(c.git))}</span>` : ''}</span>${renderActivity(c.days)}</span></button>`;
+    };
+    // What needs you comes first inside `Now`. The coloured marks say why.
+    const groups = [['Now', 0, 2], ['This week', 3, 3], ['Earlier', 4, 4], ['Archived', 5, 5]].map(([title, from, to]) => {
+      const rows = items.filter((i) => i.rank >= from && i.rank <= to);
+      if (!rows.length) return '';
+      const grid = `<div class="proj-grid">${rows.map(card).join('')}</div>`;
+      const head = `${title} <small>${rows.length}</small>`;
+      return from < 4 || needle ? `<section class="proj-group" data-key="g${from}"><h3>${head}</h3>${grid}</section>`
+        : `<details class="proj-group fold" data-key="g${from}"><summary>${head}</summary>${grid}</details>`;
+    }).join('');
+    return `<section class="d-main" data-key="projects"><div class="d-main-head proj-head">${st.wide && !st.desktop ? '<button type="button" class="btn btn-sm" data-action="tab" data-val="sessions">‹ Agents</button>' : ''}<div class="d-main-title">Projects</div>` +
+      `<input class="proj-find" type="search" data-action="project-find" placeholder="Find a project" aria-label="Find a project" value="${esc(st.projectQuery || '')}"></div>` +
+      `<div class="d-main-scroll"><div class="projects">${groups || `<div class="empty">${needle ? 'No project matches.' : 'Projects appear here once an agent works in them.'}</div>`}</div></div></section>`;
+  }
+
+  // Where a project stands: the next step first, then who works on it.
   function renderProjectHome(st) {
     const p = (st.projects || []).find((x) => x.key === st.project.key && x.node === st.project.node) || st.home?.project;
     if (!p) return '<section class="d-main"><div class="d-main-scroll"><div class="empty">Loading project…</div></div></section>';
     const h = st.home;
-    const live = (st.sessions || []).filter((s) => { const q = projectOf(s, st.projects); return q.key === p.key && q.node === p.node; });
+    const c = p.card || {};
+    const live = inProject(p, st);
     const here = canStart(st.me) && !st.nodes?.some((n) => n.name === p.node && n.ok === false);
     const item = (attrs, title, hint) => `<button type="button" class="home-row" ${attrs}><span>${title}</span><small>${esc(hint || '')}</small></button>`;
-    const section = (title, body) => (body ? `<section class="home-part"><h3>${title}</h3>${body}</section>` : '');
-    const c = p.card || {};
-    const story = section('What it is', c.about ? `<p>${esc(c.about)}</p>` : '') +
-      section('Last time', c.last && (c.last.asked || c.last.answer) ? `${c.last.asked ? `<p class="home-asked">You asked: ${esc(c.last.asked)}</p>` : ''}${c.last.answer ? `<p>${esc(c.last.answer)}</p>` : ''}<p><small>${esc(VENDORS[vendorKey(c.last.vendor)] || c.last.vendor)}, ${esc(formatAge(c.last.at, '', st.now))} ago</small></p>` : '');
-    const parts = !h ? (st.panelError ? `<div class="empty">${esc(errorText(st.panelError))}</div>` : '<div class="empty">Reading the project…</div>') :
-      section('Next step', h.next ? `<div class="home-next md-doc">${mdLib ? mdLib.renderMarkdown(h.next.text) : esc(h.next.text)}</div><div class="home-foot"><small>From ${esc(h.next.from)}, changed ${esc(formatAge(h.next.updatedAt, '', st.now))} ago</small>${here ? '<button type="button" class="btn btn-sm" data-action="start-next">Start an agent on this</button>' : ''}</div>` : '') +
+    const section = (title, body, cls = '') => (body ? `<section class="home-part ${cls}"><h3>${title}</h3>${body}</section>` : '');
+    const loading = h ? '' : `<div class="empty">${st.panelError ? esc(errorText(st.panelError)) : 'Reading the project…'}</div>`;
+    const main = section('Next step', h?.next ? `<div class="md-doc">${mdLib ? mdLib.renderMarkdown(h.next.text) : esc(h.next.text)}</div><div class="home-foot"><small>${esc(h.next.from)}, ${esc(ago(h.next.updatedAt, st.now))}</small>${here ? '<button type="button" class="btn btn-sm btn-primary" data-action="start-next">Start an agent on this</button>' : ''}</div>` : '', 'home-next') +
       section('Agents', live.map((s) => item(`data-action="select-session" data-id="${esc(s.id)}"`, `<i class="s-dot ${stateClass(s)}"></i>${esc(s.title || 'Session')}`, `${VENDORS[vendorKey(s.vendor)] || s.vendor} · ${STATE_LABEL[s.state] || s.state}`)).join('')) +
-      section('Git', h.git ? `<p>${h.git.changes ? `<b>${esc(h.git.changes)} unsaved change${h.git.changes === 1 ? '' : 's'}</b> on` : 'No unsaved changes on'} <span class="branch">${esc(h.git.branch)}</span></p>${h.git.commit ? `<p><small>Last commit ${esc(formatAge(h.git.commit.ts, '', st.now))} ago: ${esc(h.git.commit.subject)}</small></p>` : ''}` : '<p>This folder is not a git repository.</p>') +
-      section('Open issues', (h.issues || []).map((i) => `<div class="home-row"><span>${esc(i.title)}</span><small>${esc(i.id)}</small></div>`).join('')) +
-      section('Notes', (h.notes || []).map((n) => `<button type="button" class="btn btn-sm" data-action="open-doc" data-id="${esc(n.path)}" data-val="${esc(n.path)}" data-node="${esc(p.node)}">${esc(n.label)}</button>`).join(' ')) +
-      section('Recent sessions', (h.recent || []).map((r) => {
-        const hint = `${VENDORS[vendorKey(r.vendor)] || r.vendor} · ${formatAge(r.updatedAt, '', st.now)} ago`;
+      section('Last time', c.last?.asked || c.last?.answer ? `${c.last.asked ? `<p class="home-asked">${esc(c.last.asked)}</p>` : ''}${c.last.answer ? `<p>${esc(c.last.answer)}</p>` : ''}<small>${esc(VENDORS[vendorKey(c.last.vendor)] || c.last.vendor)}, ${esc(ago(c.last.at, st.now))}</small>` : '') +
+      section('Open issues', (h?.issues || []).map((i) => `<div class="home-row"><span>${esc(i.title)}</span><small>${esc(i.id)}</small></div>`).join(''));
+    const side = section('Activity', renderActivity(c.days)) +
+      section('Git', h?.git ? `<p><span class="branch">${esc(h.git.branch)}</span></p><p>${h.git.changes ? `<b>${esc(h.git.changes)} unsaved</b>` : 'Nothing unsaved'}${c.git?.ahead ? ` · ${esc(c.git.ahead)} to push` : ''}</p>${h.git.commit ? `<small>${esc(h.git.commit.subject)}, ${esc(ago(h.git.commit.ts, st.now))}</small>` : ''}` : '') +
+      section('Notes', (h?.notes || []).map((n) => `<button type="button" class="btn btn-sm" data-action="open-doc" data-id="${esc(n.path)}" data-val="${esc(n.path)}" data-node="${esc(p.node)}">${esc(n.label.replace(/\.md$/, ''))}</button>`).join(' ')) +
+      section('Recent sessions', (h?.recent || []).map((r) => {
+        const hint = `${VENDORS[vendorKey(r.vendor)] || r.vendor} · ${formatAge(r.updatedAt, '', st.now)}`;
         return st.me?.role === 'local' && p.node === st.me.node
           ? item(`data-action="resume-session" data-id="${esc(r.sessionId)}" data-val="${esc(r.vendor)}" data-cwd="${esc(r.cwd)}" data-node="${esc(p.node)}" title="Continue this session here"`, esc(r.title), hint)
           : `<div class="home-row"><span>${esc(r.title)}</span><small>${esc(hint)}</small></div>`;
       }).join(''));
-    return `<section class="d-main" data-key="home-${esc(p.node)}-${esc(p.key)}"><div class="d-main-head"><button type="button" class="btn btn-sm back" data-action="back" aria-label="All sessions">‹</button><div class="d-main-head-info">` +
+    const toggle = (action, on, yes, no) => `<button type="button" class="btn btn-sm${on ? ' active' : ''}" data-action="${action}" aria-pressed="${Boolean(on)}">${on ? yes : no}</button>`;
+    return `<section class="d-main" data-key="home-${esc(p.node)}-${esc(p.key)}"><div class="d-main-head"><button type="button" class="btn btn-sm home-back" data-action="back" aria-label="All projects">‹</button>${monogram(p.name)}<div class="d-main-head-info">` +
       `<div class="d-main-title"><span class="d-name">${esc(p.name)}</span></div><div class="d-main-path" title="${esc(p.root)}"><span>${esc(p.root)}</span>${machineNames(st).size > 1 ? nodeBadge(p.node) : ''}</div></div>` +
-      `<div class="d-main-actions"><button type="button" class="btn btn-sm${p.pinned ? ' active' : ''}" data-action="pin" aria-pressed="${Boolean(p.pinned)}">${p.pinned ? 'Pinned' : 'Pin'}</button>` +
+      `<div class="d-main-actions">${toggle('pin', p.pinned, 'Pinned', 'Pin')}${toggle('archive', p.archived, 'Archived', 'Archive')}` +
       (here ? `<button type="button" class="btn btn-sm btn-primary" data-action="new-session" data-id="${esc(p.root)}" data-node="${esc(p.node)}">New session</button>` : '') +
-      `</div></div><div class="d-main-scroll"><div class="home">${story}${parts}</div></div></section>`;
+      `</div></div><div class="d-main-scroll"><div class="home">${c.about ? `<p class="home-about">${esc(c.about)}</p>` : ''}<div class="home-main">${main}${loading}</div><div class="home-side">${side}</div></div></div></section>`;
   }
 
   function renderMain(state) {
@@ -617,13 +714,14 @@
       return `<section class="d-main"><div class="d-main-scroll"><form class="pair-box" data-action="pair"><h2>Pair this device</h2><p>On the computer, open Callsheet and choose <b>Devices</b> to get a code.</p>` +
         `<div class="pair-field"><label for="pair-code">Pairing code</label><input id="pair-code" name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" value="${esc(st.pairCode || '')}" required></div>` +
         `<div class="pair-field"><label for="pair-name">Device name</label><input id="pair-name" name="name" type="text" value="${esc(st.deviceName || '')}" required></div>` +
-        `<button type="submit" class="btn btn-primary">Pair</button></form></div></section>`;
+        `<button type="submit" class="btn btn-primary">Pair</button>` +
+        (st.needsInstall ? '<p class="pair-hint"><b>First add Callsheet to your home screen.</b> Tap Share, then <b>Add to Home Screen</b>. Open it from there and enter the code. An iPhone keeps the login and the notifications in that app only.</p>' : '') +
+        '</form></div></section>';
     }
-    if (tab === 'projects') return (st.wide ? renderQueue(st) : '') + renderProjects(st);
-    if (tab === 'diff') return renderDiff(st);
-    if (tab === 'docs') return renderDocs(st);
-    if (tab === 'preview') return renderPreview(st);
-    if (st.project) return renderQueue(st) + renderProjectHome(st) + (st.wide && st.panel === 'docs' ? renderPanel(st) : '');
+    if (tab === 'projects') return (st.project ? renderProjectHome(st) : renderProjects(st)) + (st.project && st.wide && st.panel === 'docs' ? renderPanel(st) : '');
+    if (tab === 'diff') return renderSubHead(st) + renderDiff(st);
+    if (tab === 'docs') return renderSubHead(st) + renderDocs(st);
+    if (tab === 'preview') return renderSubHead(st) + renderPreview(st);
     return renderQueue(st) + renderSessionDetail(st) + (st.wide ? renderPanel(st) : '');
   }
 
@@ -661,11 +759,15 @@
   function renderTabbar(state) {
     const st = state || {};
     const count = needsYou(st.sessions).length;
-    return [['sessions', count ? `Sessions (${count})` : 'Sessions'], ['projects', 'Projects'], ['diff', 'Changes'], ['docs', 'Docs']]
-      .map(([id, lbl]) => `<button type="button" class="tab${(st.tab === 'needs' ? 'sessions' : st.tab) === id ? ' active' : ''}" data-action="tab" data-val="${esc(id)}">${esc(lbl)}</button>`)
-      .join('');
+    const on = st.tab === 'projects' ? 'projects' : 'sessions';
+    const tab = (id, name, label, attrs, n) => `<button type="button" class="tab${on === id ? ' active' : ''}" ${attrs}>${icon(name)}<span>${label}</span>${n ? `<b class="tab-count">${n}</b>` : ''}</button>`;
+    return tab('sessions', 'agents', 'Agents', 'data-action="tab" data-val="sessions"', count) +
+      tab('projects', 'projects', 'Projects', 'data-action="tab" data-val="projects"') +
+      (canStart(st.me) ? `<button type="button" class="tab tab-new" data-action="new-session" aria-label="New session">${icon('plus')}</button>` : '') +
+      tab('search', 'search', 'Search', 'data-action="palette-open"') +
+      tab('settings', 'settings', 'Settings', 'data-action="settings"');
   }
 
-  const api = { esc, errorText, canStart, hasScreen, needsYou, yourTurn, ready, matchProject, mergeProjects, projectOf, terminalOf, actionsFor, composerModel, renderTop, renderMain, renderQueue, renderSessionDetail, renderPalette, renderResults, renderTabbar };
+  const api = { putAway, esc, errorText, canStart, hasScreen, needsYou, yourTurn, ready, matchProject, mergeProjects, projectOf, terminalOf, actionsFor, composerModel, renderTop, renderMain, renderQueue, renderSessionDetail, renderPalette, renderResults, renderTabbar };
   if (typeof module === 'object') module.exports = api; else window.CSView = api;
 })();

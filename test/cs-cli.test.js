@@ -170,9 +170,9 @@ test('a project page finds the next step, and a pin is kept', async (t) => {
   assert.deepEqual([home.git, home.next.text, home.next.from, home.notes.length, home.issues.map((i) => i.id)], [null, 'go', 'HANDOFF.md', 1, ['A-1']]);
   const projects = createProjects({ store: openStore(tempDir(t)), node: 'mac', isFolder: () => true });
   const { key } = projects.add('/w/app');
-  assert.equal(projects.pin(key, true).pinned, true);
+  assert.equal(projects.mark(key, 'pinned', true).pinned, true);
   assert.equal(projects.add('/w/app').pinned, true);
-  assert.equal(projects.pin('none', true), null);
+  assert.equal(projects.mark('none', 'pinned', true), null);
 });
 
 test('Connect opens one free port to the owner only, and never replaces another service', async (t) => {

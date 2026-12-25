@@ -46,7 +46,7 @@ test('every project an agent worked in keeps a card, also after its conversation
   await scan();
   const byName = () => Object.fromEntries(projects.list().map((p) => [p.name, p.card]));
   assert.deepEqual(Object.keys(byName()).sort(), ['app', 'headless', 'work']);
-  const expected = { about: 'It turns photos into stickers for you.', last: { vendor: 'claude', at: NOW - 10, asked: 'Make it blue', answer: 'Done It is blue now.' }, next: 'Ship it.', at: NOW - 5 };
+  const expected = { about: 'It turns photos into stickers for you.', last: { vendor: 'claude', at: NOW - 10, asked: 'Make it blue', answer: 'Done It is blue now.' }, next: 'Ship it.', at: NOW - 5, days: [...Array(13).fill(0), 2] };
   assert.deepEqual(byName().app, expected);
   assert.equal(byName().work.holds, true);
   // A worker's instructions are not something the person asked.
@@ -55,7 +55,7 @@ test('every project an agent worked in keeps a card, also after its conversation
   fs.rmSync(path.dirname(kept), { recursive: true });
   write(path.join(tmp, 'notes', 'app.md'), '---\ntitle: App\ndescription: "Sticker maker"\n---\n');
   await scan();
-  assert.deepEqual(byName().app, { ...expected, about: 'Sticker maker' });
+  assert.deepEqual(byName().app, { ...expected, about: 'Sticker maker', days: Array(14).fill(0) });
 });
 
 test('folders of tools and headless workers are ignored', () => {

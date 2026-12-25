@@ -101,7 +101,20 @@ railBrowser.appendChild(makeSvgIcon([
   ['path', { d: 'M12 3a14 14 0 0 1 0 18' }],
   ['path', { d: 'M12 3a14 14 0 0 0 0 18' }],
 ]));
-rail.append(railCallsheet, railMark, railBrowser);
+const railProjects = document.createElement('button');
+railProjects.type = 'button';
+railProjects.className = 'rail-item';
+railProjects.dataset.rail = 'projects';
+railProjects.title = 'Projects';
+railProjects.setAttribute('aria-label', 'Projects');
+railProjects.dataset.label = 'Projects';
+railProjects.appendChild(makeSvgIcon([
+  ['rect', { x: '3', y: '4', width: '7.5', height: '7.5', rx: '2' }],
+  ['rect', { x: '13.5', y: '4', width: '7.5', height: '7.5', rx: '2' }],
+  ['rect', { x: '3', y: '14', width: '7.5', height: '6', rx: '2' }],
+  ['rect', { x: '13.5', y: '14', width: '7.5', height: '6', rx: '2' }],
+]));
+rail.append(railCallsheet, railProjects, railMark, railBrowser);
 
 const paneHead = document.createElement('div');
 paneHead.id = 'pane-head';
@@ -715,10 +728,17 @@ function renderBrowserSlot() {
   browserSlot.appendChild(card);
 }
 
+// Agents and Projects are two pages of the same app.
+function markRail(tab) {
+  railCallsheet.classList.toggle('rail-active', callsheetVisible && tab !== 'projects');
+  railProjects.classList.toggle('rail-active', callsheetVisible && tab === 'projects');
+}
+
 function syncCallsheetChrome() {
   if (!csApp || typeof csApp.getState !== 'function') return;
   const st = csApp.getState();
-  const needsCount = st.sessions.filter((s) => s.state === 'needs_you').length;
+  markRail(st.tab);
+  const needsCount = window.CSView.needsYou(st.sessions).length;
   railBadge.hidden = needsCount === 0;
   setText(railBadge, String(needsCount));
   if (browserVisible && !browserStarted && !browserLoadError) renderBrowserSlot();
@@ -835,10 +855,10 @@ function hideCallsheet() {
   callsheetVisible = false;
   if (csApp) csApp.setActive(false);
   callsheetPane.hidden = true;
-  railCallsheet.classList.remove('rail-active');
+  markRail();
 }
 
-function showCallsheet(prefetchedInfo) {
+function showCallsheet(prefetchedInfo, tab = 'sessions') {
   const boardEl = document.getElementById('board');
   if (boardEl && !boardEl.hidden) railMark.click();
   if (!callsheetVisible) {
@@ -848,10 +868,10 @@ function showCallsheet(prefetchedInfo) {
     browserSplit.hidden = !browserVisible;
     callsheetPane.hidden = false;
     railMark.classList.remove('rail-active');
-    railCallsheet.classList.add('rail-active');
+    markRail(tab);
     requestAnimationFrame(syncBrowserBounds);
   }
-  ensureCallsheetMounted(prefetchedInfo);
+  ensureCallsheetMounted(prefetchedInfo).then((app) => app?.show(tab));
 }
 
 function openBrowserUrl(rawUrl) {
@@ -900,10 +920,11 @@ function toggleBrowser() {
 }
 
 railCallsheet.addEventListener('click', () => showCallsheet());
+railProjects.addEventListener('click', () => showCallsheet(undefined, 'projects'));
 railBrowser.addEventListener('click', toggleBrowser);
 rail.addEventListener('click', (ev) => {
   const item = ev.target && ev.target.closest ? ev.target.closest('.rail-item') : null;
-  if (!item || item === railCallsheet || item === railBrowser) return;
+  if (!item || item === railCallsheet || item === railProjects || item === railBrowser) return;
   hideCallsheet();
   if (item === railMark) {
     sidebar.style.display = '';
@@ -985,9 +1006,9 @@ window.addEventListener('DOMContentLoaded', () => {
       ['rect', { x: '9.75', y: '4', width: '4.5', height: '9', rx: '1' }],
       ['rect', { x: '16.5', y: '4', width: '4.5', height: '16', rx: '1' }],
     ]));
-    rail.replaceChildren(railCallsheet, railMark, issuesItem, railBrowser);
+    rail.replaceChildren(railCallsheet, railProjects, railMark, issuesItem, railBrowser);
   } else {
-    rail.replaceChildren(railCallsheet, railMark, railBrowser);
+    rail.replaceChildren(railCallsheet, railProjects, railMark, railBrowser);
   }
 
   renderBrowserSlot();

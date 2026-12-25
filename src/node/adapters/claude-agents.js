@@ -111,7 +111,8 @@ function create({
       const record = await ownRecord(home, row.pid, id);
       // "shell": the turn is over and only a background command still runs. The CLI calls that busy.
       const { state, needs } = mapStatus(record.status === 'shell' ? { status: 'idle' } : row, ts);
-      const inConsole = platform === 'win32' && record.entrypoint === 'cli' && Number.isInteger(row.startedAt);
+      // A background session has a hidden terminal. Other `sdk-cli` sessions have none.
+      const inConsole = platform === 'win32' && (record.entrypoint === 'cli' || record.kind === 'bg') && Number.isInteger(row.startedAt);
       // Claude also writes to idle transcripts, so a file's date is only the fallback.
       if (Number.isFinite(record.statusUpdatedAt)) updatedAt = record.statusUpdatedAt;
       else if (file) updatedAt = await fs.promises.stat(file).then((s) => Math.round(s.mtimeMs), () => updatedAt);

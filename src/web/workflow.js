@@ -113,7 +113,7 @@
     return 'agent/' + (words || now.toISOString().slice(0, 16).replace(/[T:]/g, '-'));
   }
 
-  function createPanel({ document, windowObj, appEl, api, state, view, openSession, refresh, onResume, onStarted }) {
+  function createPanel({ document, windowObj, appEl, api, state, view, openSession, refresh, onResume, onStarted, phone }) {
     if (!document.createElement) return null;
     const dialog = document.createElement('dialog');
     const esc = view.esc;
@@ -267,6 +267,58 @@
       };
     }
 
+    // When to bring a session back. The page decides what happens then.
+    function snooze(session, pick) {
+      if (dialog.open) return;
+      show('Snooze');
+      find('.wf-content').innerHTML = `<p class="wf-text"><b>${esc(session.title || 'This session')}</b> comes back earlier if it asks you something.</p>
+        <div class="choices">${snoozeTimes(new Date()).map(([label, at]) => `<button type="button" class="btn" data-until="${at || ''}">${label}</button>`).join('')}</div>`;
+      find('.choices').onclick = e => {
+        const until = e.target.closest('[data-until]')?.dataset.until;
+        if (until === undefined) return;
+        close();
+        pick(+until || undefined);
+      };
+    }
+
+    // The phone has no window frame, so its switches are here.
+    async function settings() {
+      if (dialog.open) return;
+      show('Settings');
+      const rev = revision;
+      const draw = async () => {
+        let push = null;
+        if (phone.canNotify()) push = await api.push().catch(() => null);
+        if (rev !== revision || !dialog.open) return;
+        const sw = (name, on, title, hint, node = '') => `<label class="switch"><span>${title}<small>${hint}</small></span><input type="checkbox" role="switch" name="${name}" value="${esc(node)}"${on ? ' checked' : ''}></label>`;
+        const notify = push ? sw('notify', push.on, 'Notifications', 'When an agent needs you') + (push.on ? sw('finished', push.finished, 'Finished agents too', 'When it is your turn') : '')
+          : phone.needsInstall ? '<p class="wf-text">To get notifications, add Callsheet to your home screen: tap Share, then <b>Add to Home Screen</b>.</p>'
+          : '<p class="wf-text">This browser cannot show notifications from Callsheet.</p>';
+        find('.wf-content').innerHTML = `<section class="set"><h3>This device</h3>${notify}</section>
+          <section class="set"><h3>Computers</h3>${state.nodes.map(n => n.ok === false ? `<p class="wf-text">${esc(n.name)} is offline.</p>`
+            : sw('away', n.away, `Away from ${esc(n.name)}`, 'Holds permission requests so you can answer them here', n.name)).join('')}</section>
+          <footer><span role="status"></span><button type="button" class="btn" data-action="briefing" data-close>Briefing</button>${state.me?.role === 'local' ? '<button type="button" class="btn" data-action="connect" data-close>Devices</button>' : ''}</footer>`;
+      };
+      find('.wf-content').onchange = async e => {
+        const { name, checked, value } = e.target;
+        const status = find('[role=status]');
+        e.target.disabled = true;
+        status.textContent = 'Saving…';
+        try {
+          if (name === 'away') { await api.setAway(checked, value); await refresh(); }
+          else if (name === 'notify' && !checked) await phone.quiet();
+          else await phone.notify(name === 'finished' && checked);
+          await draw();
+        } catch (err) {
+          if (rev !== revision || !dialog.open) return;
+          e.target.checked = !checked;
+          e.target.disabled = false;
+          status.textContent = view.errorText(err.code || err.message);
+        }
+      };
+      await draw();
+    }
+
     function move(session) {
       if (dialog.open) return;
       show('Move to Callsheet');
@@ -373,10 +425,17 @@
         if (state.sessions.some(s => s.id === result.id)) await openSession(result.id);
       };
     }
-    return { close, handoff, briefing, launch, connect, move, get open() { return dialog.open; }, destroy() { dialog.remove(); } };
+    return { close, handoff, briefing, launch, connect, move, snooze, settings, get open() { return dialog.open; }, destroy() { dialog.remove(); } };
   }
 
-  const api = { createPanel, projectFocus, inFocus, recommend, taskType, destinations, previousEvening, digest, startPlaces, branchName };
+  // Label and time. The last one has no time.
+  function snoozeTimes(now) {
+    const at = (days, hour) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour).getTime();
+    return [['30 minutes', +now + 30 * 60000], ['1 hour', +now + 3600000], ['3 hours', +now + 3 * 3600000],
+      ['Tomorrow, 9:00', at(1, 9)], ['Next Monday, 9:00', at((8 - now.getDay()) % 7 || 7, 9)], ['Until it asks']];
+  }
+
+  const api = { snoozeTimes, createPanel, projectFocus, inFocus, recommend, taskType, destinations, previousEvening, digest, startPlaces, branchName };
   if (typeof module === 'object') module.exports = api;
   else window.CSWorkflow = api;
 })();
