@@ -620,6 +620,9 @@ ipcMain.on('issues:menu', (_event, payload) => {
   menu.popup({ window: win });
 });
 
+const openOutside = (url) => { if (isWebLink(url)) shell.openExternal(url).catch(showError); };
+ipcMain.on('browser:outside', (_event, url) => { openOutside(url); });
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440,
@@ -636,10 +639,10 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  const openLink = (url) => { if (isWebLink(url)) shell.openExternal(url).catch(showError); };
+  const openLink = (url) => { if (isWebLink(url)) sendToRenderer('browser:link', url); };
   win.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });
   win.webContents.on('context-menu', (_event, params) => {
-    const items = textMenuTemplate(params, { open: openLink, copy: (url) => clipboard.writeText(url) });
+    const items = textMenuTemplate(params, { open: openLink, openOutside, copy: (url) => clipboard.writeText(url) });
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
   });
   win.webContents.on('will-navigate', (event) => { event.preventDefault(); });

@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { BrowserPane, validateBrowserUrl } = require('../src/main/browser-pane');
+const { BrowserPane, guardPage, validateBrowserUrl } = require('../src/main/browser-pane');
 const { takeShot, createClipRecorder } = require('../src/main/capture');
 
 function makeTempDir(t, prefix = 'cs-browser-') {
@@ -287,4 +287,19 @@ test('11. ClipRecorder returns mp4Path when ffmpeg succeeds and rejects double s
   assert.equal(out.mp4Path, path.join(out.dir, 'clip.mp4'));
   assert.ok(fs.existsSync(out.mp4Path));
   assert.deepEqual(ffmpegArgs, ['-y', '-framerate', '20', '-i', 'frame-%04d.png', '-pix_fmt', 'yuv420p', 'clip.mp4']);
+});
+
+test('a link that wants a new tab stays in the pane, and a page gets no camera or location', async () => {
+  const { wc, calls } = makeFakeHarness();
+  let onWindow; let onRequest; let onCheck;
+  wc.setWindowOpenHandler = (fn) => { onWindow = fn; };
+  wc.session = { setPermissionRequestHandler: (fn) => { onRequest = fn; }, setPermissionCheckHandler: (fn) => { onCheck = fn; } };
+  guardPage(wc);
+  assert.deepEqual(onWindow({ url: 'https://a.dev/' }), { action: 'deny' });
+  assert.deepEqual(onWindow({ url: 'file:///etc/passwd' }), { action: 'deny' });
+  assert.deepEqual(calls.urls, ['https://a.dev/']);
+  const ask = (from, permission) => { let answer; onRequest(from, permission, (v) => { answer = v; }); return answer; };
+  const appWindow = {};
+  assert.deepEqual([ask(wc, 'media'), ask(wc, 'geolocation'), ask(wc, 'fullscreen'), ask(appWindow, 'media')], [false, false, true, true]);
+  assert.deepEqual([onCheck(wc, 'media', ''), onCheck(null, 'notifications', 'https://a.dev'), onCheck(null, 'notifications', 'file://')], [false, false, true]);
 });

@@ -35,7 +35,7 @@ async function preview(target) {
         extraResources: [
           { from: path.join(root, 'bin'), to: 'bin', filter: ['stuntman_issues.py', 'stuntman_issue_rules.py'] },
           { from: fs.realpathSync(path.join(root, 'node_modules', '@xterm')), to: 'app/node_modules/@xterm',
-            filter: ['xterm/lib/xterm.js', 'xterm/css/xterm.css', 'addon-fit/lib/addon-fit.js', '*/LICENSE'] },
+            filter: ['xterm/lib/xterm.js', 'xterm/css/xterm.css', 'addon-fit/lib/addon-fit.js', 'addon-web-links/lib/addon-web-links.js', '*/LICENSE'] },
         ],
         mac: { identity: '-', hardenedRuntime: false, notarize: false, category: 'public.app-category.developer-tools' },
         dmg: { writeUpdateInfo: false },

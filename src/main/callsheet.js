@@ -243,8 +243,8 @@ async function boot({ win, ipcMain, packaged = false, env = process.env, home = 
     try {
       await browserPane.open(url, bounds);
     } catch (err) {
-      const st = browserPane.status();
-      if (!st.loadError) throw err;
+      // ERR_ABORTED: the page went on to another address before it was loaded.
+      if (err.code !== 'ERR_ABORTED' && !browserPane.status().loadError) throw err;
     }
     return browserPane.status();
   });

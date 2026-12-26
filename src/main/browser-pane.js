@@ -26,9 +26,27 @@ function validateBrowserUrl(url) {
   return parsed.href;
 }
 
+// What a web page may do without asking. Electron allows everything by default,
+// camera and location included.
+const PAGE_MAY = new Set(['clipboard-sanitized-write', 'fullscreen']);
+
+function guardPage(wc) {
+  // The pane has no tabs: a link that wants a new one opens in its place.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) wc.loadURL(url).catch(() => {}); // did-fail-load reports it
+    return { action: 'deny' };
+  });
+  // The app window shares this session and keeps its rights.
+  wc.session.setPermissionRequestHandler((from, permission, done) => done(from !== wc || PAGE_MAY.has(permission)));
+  wc.session.setPermissionCheckHandler((from, permission, origin) => (
+    PAGE_MAY.has(permission) || (from ? from !== wc : String(origin).startsWith('file:'))));
+}
+
 function defaultCreateView() {
   const { WebContentsView } = require('electron');
-  return new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  guardPage(view.webContents);
+  return view;
 }
 
 const SEL_FN = `(el)=>el.id?'#'+CSS.escape(el.id):el.tagName.toLowerCase()+(typeof el.className==='string'?el.className.trim().split(/\\s+/).filter(Boolean).slice(0,2).map((c)=>'.'+CSS.escape(c)).join(''):'')`;
@@ -264,4 +282,4 @@ class BrowserPane extends EventEmitter {
   }
 }
 
-module.exports = { BrowserPane, validateBrowserUrl };
+module.exports = { BrowserPane, guardPage, validateBrowserUrl };

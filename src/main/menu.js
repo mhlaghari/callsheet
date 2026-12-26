@@ -45,7 +45,7 @@ function menuTemplate(info, actions) {
 const isWebLink = (url) => /^https?:\/\//i.test(String(url || ''));
 
 // The right-click menu for text: messages, documents and input fields.
-// params come from Electron's context-menu event. actions = { open, copy }
+// params come from Electron's context-menu event. actions = { open, openOutside, copy }
 function textMenuTemplate(params, actions) {
   const p = params || {};
   const can = p.editFlags || {};
@@ -61,6 +61,7 @@ function textMenuTemplate(params, actions) {
   return [
     ...(isWebLink(p.linkURL) ? [
       { label: 'Open link', click: () => actions.open(p.linkURL) },
+      { label: 'Open in default browser', click: () => actions.openOutside(p.linkURL) },
       { label: 'Copy link', click: () => actions.copy(p.linkURL) },
     ] : []),
     ...(String(p.selectionText || '').trim() ? [{ role: 'copy' }] : []),

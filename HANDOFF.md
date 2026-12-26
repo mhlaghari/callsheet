@@ -20,6 +20,10 @@ reply to a background session on Windows.
   service worker stores the page files only, never conversations.
 - **Notifications:** `src/node/push.js`, Web Push without a library. Checked
   against the example in RFC 8291. Only known push services are accepted.
+- **Links** open in the built-in browser, not the default one: `browser:link`
+  from `src/main/app.js`, and `@xterm/addon-web-links` in Terminals. The browser
+  has no tabs, so new-tab links load in place. Pages get no camera, microphone,
+  location or notifications (`guardPage`).
 - **Background sessions on Windows** (`kind: "bg"`) now get the reply box. The
   helper is the same as for an ordinary terminal.
 
@@ -64,7 +68,7 @@ session or to a linked computer.
   take pictures.
 - **Copy:** right-click menu, and a Copy button on messages and code blocks. All
   text in a conversation can be selected.
-- **Links:** web addresses open in the browser. Markdown file names open in
+- **Links:** web addresses open in a browser (see 2026-12-26). Markdown file names open in
   Docs, from the session folder, the repository or the document with the link.
   Other file types are not links.
 - **Look:** the system font replaces Geist, text is larger, and both sidebars

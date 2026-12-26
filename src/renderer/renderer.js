@@ -215,6 +215,9 @@ const browserRecBtn = mkBtn('Record');
 browserRecBtn.title = 'Record clip';
 const browserDevBtn = mkBtn('DevTools');
 browserDevBtn.title = 'Toggle DevTools';
+const browserOutBtn = mkBtn('\u2197');
+browserOutBtn.title = 'Open in default browser';
+browserOutBtn.setAttribute('aria-label', 'Open in default browser');
 const browserErrorsPill = document.createElement('span');
 browserErrorsPill.id = 'browser-errors';
 browserErrorsPill.textContent = '0 errors';
@@ -222,7 +225,7 @@ const browserPickedPill = document.createElement('span');
 browserPickedPill.id = 'browser-picked';
 browserPickedPill.hidden = true;
 browserBar.append(
-  browserBackBtn, browserFwdBtn, browserReloadBtn, browserUrlInput,
+  browserBackBtn, browserFwdBtn, browserReloadBtn, browserUrlInput, browserOutBtn,
   browserPickBtn, browserShotBtn, browserRecBtn, browserDevBtn,
   browserErrorsPill, browserPickedPill
 );
@@ -335,7 +338,11 @@ function makePane() {
     theme: TERM_THEME,
   };
   if (isWindows) options.windowsPty = { backend: 'conpty' };
+  // Dragging over a link selects its text. Only a plain click opens it.
+  const openLink = (_event, url) => { if (!term.hasSelection()) openBrowserUrl(url); };
+  options.linkHandler = { activate: openLink };
   const term = new Terminal(options);
+  term.loadAddon(new WebLinksAddon.WebLinksAddon(openLink));
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(host);
@@ -887,6 +894,7 @@ function openBrowserUrl(rawUrl) {
     browserSplit.hidden = false;
     content.classList.add('has-browser');
     railBrowser.classList.add('rail-active');
+    refitTerminalPane();
   }
   renderBrowserSlot();
   syncBrowserBounds();
@@ -951,6 +959,7 @@ browserDevBtn.addEventListener('click', () => window.stunterm.browserAction && w
 browserUrlInput.addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter') { ev.preventDefault(); openBrowserUrl(browserUrlInput.value); }
 });
+browserOutBtn.addEventListener('click', () => window.stunterm.openOutside(lastBrowserUrl));
 browserPickBtn.addEventListener('click', () => {
   if (window.stunterm.browserGrab) window.stunterm.browserGrab().catch(() => {});
 });
@@ -967,6 +976,7 @@ browserRecBtn.addEventListener('click', () => {
   }).catch(() => {});
 });
 
+if (window.stunterm.onBrowserLink) window.stunterm.onBrowserLink(openBrowserUrl);
 if (window.stunterm.onBrowserState) {
   window.stunterm.onBrowserState((s) => {
     if (!s) return;

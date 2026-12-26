@@ -86,7 +86,11 @@ viewers resize the same terminals.
   Terminals, paste it as you paste text. Callsheet saves it in
   `~/.stuntman/callsheet/pictures` and sends the agent its path.
 - **Copy:** select text, right-click, or use **Copy** on a message or code block.
-- **Links:** web links open in your browser. A Markdown file name opens in Docs.
+- **Links:** web links open in Callsheet's own browser, beside your work. That
+  includes links in Terminals. To use your default browser, right-click a link
+  in a conversation, or choose **↗** in the browser bar. Some sites, such as
+  Google, refuse a login outside a normal browser. A Markdown file name opens in
+  Docs.
 - **Sidebar:** drag its edge to resize it. Double-click the edge to reset it.
 
 ## Start a session

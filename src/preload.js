@@ -120,6 +120,12 @@ contextBridge.exposeInMainWorld('stunterm', {
   onElementPicked(cb) {
     ipcRenderer.on('browser:picked', (_event, payload) => cb(payload));
   },
+  openOutside(url) {
+    ipcRenderer.send('browser:outside', url);
+  },
+  onBrowserLink(cb) {
+    ipcRenderer.on('browser:link', (_event, url) => cb(url));
+  },
   onBrowserState(cb) {
     ipcRenderer.on('browser:state', (_event, state) => cb(state));
   },
