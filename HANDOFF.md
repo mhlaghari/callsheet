@@ -20,7 +20,7 @@ rights. Report the result to the owner. Remove this section when it is done.
 
 ## 2026-12-26: one project tree, Stopped, combined projects
 
-On the branch `feat/one-project-tree`. Designed with Codex and Antigravity, and
+On `main`. Designed with Codex and Antigravity, and
 both reviewed the change. Checked in a real window and a phone-sized browser with
 simulated agents. **Not checked:** **Continue** on a real stopped agent, and
 Stopped on Windows.
