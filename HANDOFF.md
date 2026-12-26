@@ -18,6 +18,25 @@ For the agent there, when its owner asks for it:
 Do not type into real sessions, change security settings, or use administrator
 rights. Report the result to the owner. Remove this section when it is done.
 
+## 2026-12-26: one project tree, Stopped, combined projects
+
+On the branch `feat/one-project-tree`. Designed with Codex and Antigravity, and
+both reviewed the change. Checked in a real window and a phone-sized browser with
+simulated agents. **Not checked:** **Continue** on a real stopped agent, and
+Stopped on Windows.
+
+- **The list:** `renderQueue`, `sections` and `keepOrder` in `src/web/view.js`.
+  The page keeps the order in `state.order`; only new rows and **Newest first**
+  change it. A filter (`state.only`) keeps the rows that you read or answer.
+- **Stopped:** `src/node/ended.js` remembers running agents in `ended.json`. A
+  row stops only when its process is gone, not when a list misses it. Claude also
+  lists background sessions without a process; `mapStatus` reads their `state`.
+- **Combined projects:** `src/node/groups.js`, `groups.json`, `POST /v1/groups`.
+  Kept where you look, like `later.json`.
+- **Kept on purpose:** folders with the same name are one section, also when they
+  are different projects.
+- A linked computer shows Stopped only after it has this version.
+
 ## 2026-12-26: Done and Snooze, Projects page, phone app
 
 On `main`. Checked in a real window and a phone-sized browser with

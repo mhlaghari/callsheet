@@ -17,6 +17,8 @@ const { createProjects } = require('./projects');
 const { createCatalog } = require('./catalog');
 const { createPeers } = require('./peers');
 const { createLater } = require('./later');
+const { createEnded } = require('./ended');
+const { createGroups } = require('./groups');
 const { createPush } = require('./push');
 const { createServer } = require('./server');
 const { createRepoInfo } = require('./repo');
@@ -88,12 +90,13 @@ function buildNode({ env = process.env, home = os.homedir(), platform = process.
   }
   const adaptersMap = Object.fromEntries(adapterList.map((a) => [a.name, a]));
 
-  const registry = createRegistry({ node: config.name, adapters: adapterList, bus });
+  const registry = createRegistry({ node: config.name, adapters: adapterList, bus, ended: createEnded({ store }) });
   const projects = createProjects({ store, node: config.name, bus, platform, rootOf: createRootOf(home) });
   const catalog = createCatalog({ projects, home, since: config.projectsSince, notesDir: config.projectNotes });
   const peers = createPeers({ store, node: config.name, bus });
 
   const later = createLater({ store });
+  const groups = createGroups({ store });
   // Every session of every linked computer, with what the person put away.
   const everySession = async () => later.annotate((await peers.aggregate('sessions', { node: config.name, sessions: await registry.list() })).sessions);
   const push = createPush({ store, bus, list: everySession, devices: auth.devices });
@@ -122,7 +125,7 @@ function buildNode({ env = process.env, home = os.homedir(), platform = process.
 
   const ctx = {
     node: config.name, config, store, auth, registry, projects, catalog, workflow, repo,
-    adapters: adaptersMap, peers, later, push, everySession, ports, telemetry, search, diff, markdown, bus,
+    adapters: adaptersMap, peers, later, groups, push, everySession, ports, telemetry, search, diff, markdown, bus,
   };
   const server = createServer({
     ctx,

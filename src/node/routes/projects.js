@@ -35,7 +35,9 @@ const routes = [
         nodes: [{ name: ctx.node, ok: true, stale: false }],
       };
       if (query && query.scope === 'all' && ctx.peers) {
-        return { status: 200, json: await ctx.peers.aggregate('projects', payload, { fresh: query.fresh }) };
+        const merged = await ctx.peers.aggregate('projects', payload, { fresh: query.fresh });
+        if (ctx.groups) merged.projects = ctx.groups.projects(merged.projects);
+        return { status: 200, json: merged };
       }
       return { status: 200, json: payload };
     },
@@ -60,6 +62,22 @@ const routes = [
       const recent = history.items.filter((it) => it.sessionId && it.title !== it.sessionId && inside(it.cwd) && !running.has(it.sessionId)).slice(0, 8)
         .map(({ sessionId, vendor, title, cwd, updatedAt }) => ({ sessionId, vendor, title, cwd, updatedAt }));
       return { status: 200, json: { project, ...home, recent } };
+    },
+  },
+  {
+    // Not forwarded: how a person groups things is kept where they look.
+    method: 'POST',
+    path: '/v1/groups',
+    role: 'device',
+    async handler({ ctx, body }) {
+      const { session, project, name } = body || {};
+      const text = (v) => typeof v === 'string' && v.length > 0 && v.length <= 300;
+      if (!(text(session) || (text(project?.key) && text(project?.node))) || typeof name !== 'string' || name.trim().length > 60) {
+        throw Object.assign(new Error('bad_request'), { status: 400, code: 'bad_request' });
+      }
+      ctx.groups.set({ session, project }, name.trim());
+      ctx.bus.emit('event', { type: 'project.upsert' });
+      return { status: 200, json: { ok: true } };
     },
   },
   ...['pinned', 'archived'].map((flag) => ({

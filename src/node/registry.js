@@ -13,7 +13,7 @@ const screenMark = (text) => createHash('sha1').update(String(text).replace(/[^A
 // Terminals that Callsheet can read and press keys in.
 const TERMINALS = ['hc', 'cmux', 'console'];
 
-const STATE_RANK = Object.freeze({ needs_you: 0, working: 1, idle: 2, done: 3, error: 4, unknown: 5 });
+const STATE_RANK = Object.freeze({ needs_you: 0, working: 1, idle: 2, done: 3, error: 4, stopped: 5, unknown: 6 });
 
 function parseId(id) {
   if (typeof id !== 'string') return null;
@@ -27,8 +27,8 @@ function parseId(id) {
 }
 
 function compareSessions(a, b) {
-  const ra = STATE_RANK[a.state] ?? 5;
-  const rb = STATE_RANK[b.state] ?? 5;
+  const ra = STATE_RANK[a.state] ?? 6;
+  const rb = STATE_RANK[b.state] ?? 6;
   if (ra !== rb) return ra - rb;
   if (a.state === 'needs_you') {
     const sa = a.needs && Number.isFinite(a.needs.since) ? a.needs.since : a.updatedAt;
@@ -38,7 +38,7 @@ function compareSessions(a, b) {
   return b.updatedAt !== a.updatedAt ? b.updatedAt - a.updatedAt : a.id.localeCompare(b.id);
 }
 
-function createRegistry({ node, adapters = [], bus = null, now = Date.now, staleCarrierHideMs = 15 * 60 * 1000 } = {}) {
+function createRegistry({ node, adapters = [], bus = null, ended = null, now = Date.now, staleCarrierHideMs = 15 * 60 * 1000 } = {}) {
   if (typeof node !== 'string' || !node.trim()) {
     throw makeError('bad_node', 'node must be a non-empty string', 400);
   }
@@ -193,6 +193,20 @@ function createRegistry({ node, adapters = [], bus = null, now = Date.now, stale
       }
       visible.push(entry.session);
       nextById.set(entry.session.id, entry);
+    }
+
+    const running = visible.map((session) => {
+      const { adapter, localId, transcript } = nextById.get(session.id);
+      return { session, reader: transcript?.name, source: (transcript || adapter).source?.(localId) };
+    });
+    for (const { session, reader, source } of ended?.track(running) || []) {
+      const adapter = adapterMap.get(session.adapter);
+      if (!adapter) continue;
+      const { localId } = parseId(session.id);
+      const transcript = adapterMap.get(reader);
+      (transcript || adapter).source?.(localId, source);
+      visible.push(session);
+      nextById.set(session.id, { session, adapter, localId, transcript });
     }
 
     visible.sort(compareSessions);

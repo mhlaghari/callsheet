@@ -281,6 +281,22 @@
       };
     }
 
+    // Where a session or a folder belongs. An empty name puts it back on its own.
+    function group({ title, text, current, names }, pick) {
+      if (dialog.open) return;
+      show(title);
+      find('.wf-content').innerHTML = `<p class="wf-text">${esc(text)}</p>
+        <form class="group-new"><input name="name" maxlength="60" placeholder="New project name" aria-label="New project name" required><button class="btn btn-primary">Create</button></form>
+        ${current ? '<button type="button" class="btn" data-name="">Put it back on its own</button>' : ''}
+        <div class="choices group-names">${names.map(n => `<button type="button" class="btn" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div>`;
+      const done = name => { close(); pick(name); };
+      find('.wf-content').onclick = e => {
+        const name = e.target.closest('[data-name]')?.dataset.name;
+        if (name !== undefined) done(name);
+      };
+      find('.group-new').onsubmit = e => { e.preventDefault(); const name = e.target.elements.name.value.trim(); if (name) done(name); };
+    }
+
     // The phone has no window frame, so its switches are here.
     async function settings() {
       if (dialog.open) return;
@@ -425,7 +441,7 @@
         if (state.sessions.some(s => s.id === result.id)) await openSession(result.id);
       };
     }
-    return { close, handoff, briefing, launch, connect, move, snooze, settings, get open() { return dialog.open; }, destroy() { dialog.remove(); } };
+    return { close, handoff, briefing, launch, connect, move, snooze, group, settings, get open() { return dialog.open; }, destroy() { dialog.remove(); } };
   }
 
   // Label and time. The last one has no time.

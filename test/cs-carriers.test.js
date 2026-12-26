@@ -79,6 +79,13 @@ test('1. claude-agents parses busy, waiting (with waitingFor), and idle rows', a
   assert.equal(list[2].needs, null);
 });
 
+test('1b. a background Claude session without a process has stopped, not vanished', async () => {
+  const rows = ['stopped', 'blocked', 'working', 'done', 'failed'].map((state) => ({ cwd: '/w', kind: 'background', startedAt: 1, sessionId: state, state }));
+  rows.push({ cwd: '/w', kind: 'background', startedAt: 1, sessionId: 'live', state: 'working', status: 'idle', pid: 5 });
+  const adapter = createClaudeAgents({ platform: 'linux', execFileFn: (bin, args, opts, cb) => cb(null, JSON.stringify(rows), '') });
+  assert.deepEqual((await adapter.list()).map((s) => s.state), ['stopped', 'stopped', 'stopped', 'done', 'error', 'idle']);
+});
+
 test('2. claude-agents returns [] gracefully when claude binary returns ENOENT', async () => {
   const adapter = createClaudeAgents({
     execFileFn(_bin, _args, _opts, cb) {

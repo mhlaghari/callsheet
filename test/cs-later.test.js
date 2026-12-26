@@ -51,11 +51,12 @@ test('a done session comes back with something new, and a snoozed one when it as
   assert.equal(kind(s('idle', 50)), 'snooze', 'until it asks');
 });
 
-test('the list hides what is put away, and a returned session is your turn', () => {
+test('what is put away folds up in its project, and a returned session is your turn', () => {
   const s = (id, state, later, updatedAt = 1) => ({ id, node: 'mac', vendor: 'claude', title: id, state, updatedAt, cwd: '/w/a', caps: {}, later });
   const sessions = [s('ask', 'needs_you', { kind: 'snooze', until: 9e12 }), s('fin', 'idle', { kind: 'done' }), s('back', 'idle', { kind: 'back' }), s('here', 'idle', undefined, 1000)];
   const html = view.renderQueue({ tab: 'sessions', me: { role: 'device', node: 'mac' }, now: 1000, seen: { here: 2000 }, projects: [], sessions });
-  assert.deepEqual([...html.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]), ['turn', 'back', 'p-a', 'here', 'snoozed', 'ask', 'done', 'fin']);
+  assert.deepEqual([...html.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]), ['p-a', 'here', 'back', 'old-a', 'ask', 'fin']);
+  assert.match(html, /k-turn[^>]*data-id="back"/);
   assert.deepEqual(view.needsYou(sessions), []);
   assert.match(html, /data-action="wake" data-id="fin"/);
   assert.ok(!view.renderQueue({ sessions: [s('w', 'working')] }).includes('data-action="done"'), 'a working agent is not done');

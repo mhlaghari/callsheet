@@ -42,12 +42,15 @@
       tab: 'needs', nodeFilter: 'all', me: null, sessions: [], nodes: [], projects: [], telemetry: null,
       selectedId: null, messages: [], diffSource: 'last-turn', diff: null,
       docsList: [], activeDoc: null, preview: null, ports: [],
-      seen: loadSeen(), projectQuery: '', project: null, home: null, screen: null, pressing: false,
+      order: null, only: null, folded: loadFolded(), seen: loadSeen(), projectQuery: '', project: null, home: null, screen: null, pressing: false,
       pairCode: /^#pair=([A-Z0-9]{4,12})$/i.exec(windowObj.location?.hash || '')?.[1] || '',
       deviceName: /iPhone|iPad|Android/.exec(windowObj.navigator?.userAgent || '')?.[0] || '',
       focus: null, paletteOpen: false, searchQuery: '', searchResults: null, error: '',
     };
 
+    function loadFolded() {
+      try { return JSON.parse(windowObj.localStorage.getItem('cs-folded')) || []; } catch { return []; }
+    }
     function loadSeen() {
       try { return JSON.parse(windowObj.localStorage.getItem('cs-seen')) || {}; } catch { return {}; }
     }
@@ -67,6 +70,7 @@
     const phone = (typeof module === 'object' ? require('./phone') : windowObj.CSPhone).createPhone({ windowObj, appEl, api, open: (id) => openSession(id) });
     state.needsInstall = phone.needsInstall;
 
+    let namesLoaded = false; // the first list of projects brings their names
     let unsubSse = null;
     let resyncTimer = null;
     let destroyed = false;
@@ -326,6 +330,8 @@
       const r = await api.projects('all', fresh);
       if (state.me !== owner) return;
       state.projects = asArr(r, 'projects');
+      state.order = view.keepOrder(namesLoaded ? state.order : { rows: state.order?.rows }, state);
+      namesLoaded = true;
       paint();
     }
 
@@ -415,6 +421,9 @@
         state.nodes = res.nodes || [];
         state.loaded = true;
         if (state.nodeFilter !== 'all' && !state.nodes.some(n => n.name === state.nodeFilter)) state.nodeFilter = 'all';
+        state.order = view.keepOrder(state.order, state);
+        // What you read or answer stays listed. Who works or stopped follows the agents.
+        if (state.only) setOnly(state.only.kind, ['needs', 'turn'].includes(state.only.kind) ? state.only.ids : state.only.ids.filter(id => id === state.selectedId));
         chooseSession();
         state.error = '';
         const sel = selectedSession();
@@ -461,6 +470,11 @@
       return syncing;
     }
 
+    // `listed` rows stay in the list, whatever their state is now.
+    function setOnly(kind, listed = []) {
+      state.only = kind ? { kind, ids: [...new Set([...listed, ...view.onlyIds(state, kind)])] } : null;
+    }
+
     function nextNeed() {
       const rows = view.needsYou(allowedSessions());
       if (!rows.length) return;
@@ -471,6 +485,7 @@
 
     function openSession(id) {
       if (!allowedSessions().some(s => s.id === id)) { state.nodeFilter = 'all'; state.focus = null; }
+      if (state.only && !state.only.ids.includes(id)) state.only = null;
       select(id);
       closeProject();
       state.paletteOpen = false;
@@ -546,6 +561,37 @@
           state.activeDoc = null;
           state.panelError = '';
           return detail();
+        }
+        if (action === 'only') { setOnly(state.only?.kind === val ? null : val); return paint(); }
+        if (action === 'sort') { state.order = view.keepOrder(null, state); return paint(); }
+        if (action === 'fold') {
+          state.folded = state.folded.includes(id) ? state.folded.filter(x => x !== id) : [...state.folded, id].slice(-200);
+          try { windowObj.localStorage.setItem('cs-folded', JSON.stringify(state.folded)); } catch { /* storage is optional */ }
+          return paint();
+        }
+        if (action === 'open-group') { closeProject(); state.projectQuery = id; return show('projects'); }
+        if (action === 'group' || action === 'group-project') {
+          const s = action === 'group' && state.sessions.find(x => x.id === id);
+          const p = action === 'group-project' && state.projects.find(x => x.key === state.project?.key && x.node === state.project.node);
+          if (!s && !p) return;
+          const now = s ? view.projectOf(s, state.projects).name : p.group || p.name;
+          const names = [...new Set([...state.projects.filter(x => !x.archived).map(x => x.group || x.name), ...state.sessions.map(x => x.group).filter(Boolean)])]
+            .filter(n => n !== now).sort((a, b) => a.localeCompare(b));
+          return panel?.group({
+            title: s ? 'Move to a project' : 'Combine projects', current: (s || p).group, names,
+            text: s ? `“${s.title || 'This session'}” is in ${now}. Files on disk do not move.` : `Show ${p.name} together with another project, under one name. Files on disk do not move.`,
+          }, name => runGuarded(async () => {
+            await api.group(s ? { session: s.id } : { project: { key: p.key, node: p.node } }, name);
+            const live = s ? state.sessions.find(x => x.id === s.id) : state.projects.find(x => x.key === p.key && x.node === p.node); // the list can be new
+            if (live) live.group = name || undefined;
+            state.order = view.keepOrder(state.order, state);
+            paint();
+          }));
+        }
+        if (action === 'continue' && sel) {
+          const result = await api.resumeSession({ sessionId: sel.id.split('~').slice(2).join('~'), vendor: sel.vendor, cwd: sel.cwd });
+          if (!result.id) throw new Error('no_terminal');
+          return onStarted(result.id);
         }
         if (action === 'seen-all') { markSeen(view.yourTurn(state.sessions, state.seen, Date.now()).map(s => s.id)); return paint(); }
         if (action === 'key') {

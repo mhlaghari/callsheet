@@ -165,6 +165,7 @@
       pinProject: (key, node, pinned) => req('POST', '/v1/projects/' + enc(key) + '/pin', { node, pinned }),
       archiveProject: (key, node, archived) => req('POST', '/v1/projects/' + enc(key) + '/archive', { node, archived }),
       later: (id, kind, until) => req('POST', '/v1/sessions/' + enc(id) + '/later', { kind, ...(until ? { until } : {}) }),
+      group: (what, name) => req('POST', '/v1/groups', { ...what, name }),
       push: () => req('GET', '/v1/push'),
       setPush: (body) => req('POST', '/v1/push', body),
       dropPush: () => req('DELETE', '/v1/push'),

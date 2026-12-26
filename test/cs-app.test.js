@@ -104,7 +104,7 @@ test('1. Initial refresh() loads sessions/projects/telemetry and renders Needs Y
 
   assert.equal(app.getState().selectedId, 'mac~claude~s1');
   assert.ok(dom.topEl.innerHTML.includes('Runs: 4'));
-  assert.ok(dom.mainEl.innerHTML.includes('Needs You (1)'));
+  assert.ok(dom.mainEl.innerHTML.includes('data-action="only" data-val="needs"'));
   assert.ok(dom.mainEl.innerHTML.includes('npm test'));
   assert.equal(dom.composerEl.hidden, false);
   assert.equal(dom.sendFormEl.hidden, false);

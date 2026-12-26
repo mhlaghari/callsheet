@@ -16,7 +16,8 @@ next. This one does that for your agents.
 
 ## Why it is useful
 
-- **You see who waits for you.** *Needs you*, then *Your turn*, then the rest.
+- **You see who waits for you.** *Needs you*, *Your turn*, *Working* and
+  *Stopped* are always counted on top.
 - **You keep your own tools.** Claude Code, Codex, Antigravity, OpenCode and
   LLH, in the terminals you already use. No new agent and no new account.
 - **You answer where you are.** Reply, allow a command or start an agent from
@@ -170,21 +171,39 @@ For another computer, install Callsheet and Tailscale there and choose
 and the Callsheet service must run. It does not start at login; to add that,
 see `tools/cs-service.js`.
 
-## Order of the list
+## The list
 
-Requests for you are at the top, then **Your turn**: agents that finished and
-that you have not opened since. **Clear** empties it. Pinned projects are next.
-Sessions without news for two days fold away under **Older** or **Quiet
-projects**.
+Each session has one place: under its project. Reading it, answering it or a new
+state does not move it. New sessions enter at the top of their project.
+**Newest first** sorts everything again. Pinned projects stay on top.
 
-**Done** (the check mark) puts a session away until it has something new.
-**Snooze** (the clock) hides it until the time you choose. It comes back earlier
-if it asks something or fails, but not when it only finishes. Both lists are at
-the end of the sidebar. This computer keeps them, so its paired phones show the
-same. A linked computer keeps its own list.
+The four buttons above the list show only one kind, still grouped by project:
 
-After them, projects with a working agent come first, then the project with the latest turn. Sessions inside a project
-follow the same rule. The time on a row is the start or end of its last turn.
+| | |
+| --- | --- |
+| **Needs you** | It asks something, or it failed |
+| **Your turn** | It finished, and you have not opened it since |
+| **Working** | It is busy |
+| **Stopped** | Its program is gone. You can still read it. **Continue** starts it again on its own computer |
+
+A stopped agent stays for two days. One that ran for less than two minutes is
+not kept. Sessions without news for two days fold away under **Older**, and
+projects under **Quiet projects**. The arrow before a project name folds it; the
+marks and counts stay visible.
+
+**Done** (the check mark) folds a session away until it has something new.
+**Snooze** (the clock) does it until the time you choose. It comes back earlier
+if it asks something or fails, but not when it only finishes.
+
+### Combine projects
+
+- **One session:** the folder button moves it to another project, or to a new one.
+- **A whole folder:** open its project page and press **Combine**. Folders under
+  one name are one project in the list and one card on the Projects page.
+
+No files move on disk. Folders with the same name on two computers are together
+from the start. This computer keeps what you combine, snooze and finish, so its
+paired phones show the same. A linked computer keeps its own.
 
 ## Read Claude sessions
 

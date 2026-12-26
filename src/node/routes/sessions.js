@@ -64,6 +64,7 @@ const routes = [
       if (req.query && req.query.scope === 'all' && ctx.peers) {
         const merged = await ctx.peers.aggregate('sessions', payload);
         if (ctx.later) merged.sessions = ctx.later.annotate(merged.sessions);
+        if (ctx.groups) merged.sessions = ctx.groups.sessions(merged.sessions);
         return { status: 200, json: merged };
       }
       return { status: 200, json: payload };

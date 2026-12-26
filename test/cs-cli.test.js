@@ -200,15 +200,70 @@ test('Connect opens one free port to the owner only, and never replaces another 
   await assert.rejects(linkPeer({ url: 'http://pc:4600', code: 'C', node: 'mac', peers: {}, fetchFn }), { code: 'bad_url' });
 });
 
-test('finished agents wait under Your turn until seen, and pinned projects stay on top', () => {
-  const s = (id, state, updatedAt, cwd) => ({ id, node: 'mac', vendor: 'codex', title: id, state, updatedAt, cwd, caps: {} });
+test('a session stays in its project and in its place when its state changes', () => {
+  const s = (id, state, age, cwd, extra) => ({ id, node: 'mac', vendor: 'codex', title: id, state, updatedAt: NOW - age, cwd, caps: {}, ...extra });
   const state = {
     tab: 'sessions', me: { role: 'local', node: 'mac' }, now: NOW, seen: { read: NOW },
-    projects: [{ key: 'z', name: 'Zed', node: 'mac', root: '/w/z', pinned: true }, { key: 'a', name: 'App', node: 'mac', root: '/w/a' }],
-    sessions: [s('fresh', 'idle', NOW - 1000, '/w/a'), s('read', 'idle', NOW - 1000, '/w/a'), s('stale', 'idle', NOW - 86400000, '/w/a'), s('busy', 'working', NOW, '/w/a')],
+    projects: [{ key: 'z', name: 'Zed', node: 'mac', root: '/w/z', pinned: true }, { key: 'a', name: 'App', node: 'mac', root: '/w/a' }, { key: 'b', name: 'Bee', node: 'mac', root: '/w/b' }],
+    sessions: [s('fresh', 'idle', 1000, '/w/a'), s('read', 'idle', 2000, '/w/a'), s('busy', 'working', 3000, '/w/a'), s('bee', 'idle', 4000, '/w/b'), s('old', 'idle', 3 * 86400000, '/w/a')],
   };
-  const html = view.renderQueue(state);
-  assert.deepEqual([...html.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]), ['turn', 'fresh', 'p-Zed', 'p-App', 'busy', 'read', 'stale']);
+  const keys = () => [...view.renderQueue(state).matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]);
+  state.order = view.keepOrder(null, state);
+  const before = ['p-zed', 'p-app', 'fresh', 'read', 'busy', 'old-app', 'old', 'p-bee', 'bee'];
+  assert.deepEqual(keys(), before);
+  assert.match(view.renderQueue(state), /k-turn[^>]*data-id="fresh"/);
+
+  // Read, answered, finished, newer: nothing moves.
+  state.seen.fresh = NOW;
+  Object.assign(state.sessions[2], { state: 'needs_you', updatedAt: NOW });
+  state.sessions[3].updatedAt = NOW;
+  state.order = view.keepOrder(state.order, state);
+  assert.deepEqual(keys(), before);
+
+  // A new one enters at the top. The person can sort again.
+  state.sessions.push(s('new', 'working', 0, '/w/b'));
+  state.order = view.keepOrder(state.order, state);
+  assert.deepEqual(keys().slice(-3), ['p-bee', 'new', 'bee']);
+  state.sessions[2].updatedAt = NOW - 1000;
+  state.order = view.keepOrder(null, state);
+  assert.deepEqual(keys().slice(0, 4), ['p-zed', 'p-bee', 'bee', 'new']);
+
+  // A filter keeps the projects. A failure also needs the person.
+  state.sessions.push(s('broken', 'error', 5000, '/w/b'), s('gone', 'stopped', 5000, '/w/a'));
+  assert.deepEqual(view.onlyIds(state, 'needs'), ['busy', 'broken']);
+  assert.deepEqual(view.onlyIds(state, 'stopped'), ['gone']);
+  state.only = { kind: 'stopped', ids: ['gone'] };
+  assert.deepEqual(keys(), ['p-app', 'gone']);
+  assert.match(view.renderQueue(state), /<b>Stopped<\/b>/);
+
+  // Two folders under one name, and one session moved there.
+  state.only = null;
+  state.projects[1].group = state.projects[2].group = 'Shop';
+  assert.deepEqual(keys().filter((k) => k.startsWith('p-')), ['p-zed', 'p-shop']);
+  assert.match(view.renderMain({ ...state, tab: 'projects' }), /data-action="open-group" data-id="Shop"/);
+  state.projects[2].group = undefined;
+  state.sessions[3].group = 'Shop';
+  state.folded = ['shop'];
+  const cards = view.renderMain({ ...state, tab: 'projects' });
+  assert.equal((cards.match(/<strong>Shop</g) || []).length, 1);
+  assert.deepEqual(keys().filter((k) => k === 'bee'), []);
+  assert.equal(view.projectOf(state.sessions[3], state.projects).root, '/w/a', 'a new session starts in the folder of that project');
+  assert.equal(view.projectOf({ ...state.sessions[3], group: 'New' }, state.projects).root, '');
+  state.projects[1].group = 'Bee'; // an existing name takes the other folder in
+  assert.match(view.renderMain({ ...state, tab: 'projects' }), /data-id="Bee"[^>]*title="[^"]*App[^"]*"[\s\S]*2 folders/);
+  assert.equal((view.renderMain({ ...state, tab: 'projects' }).match(/<strong>Bee</g) || []).length, 1);
+  state.projects[1].group = 'Shop';
+  assert.match(view.renderQueue(state), /title="1 Needs you"/);
+  // Its last words are old, but it stopped now. A row outside the order goes last.
+  state.folded = [];
+  state.sessions.push(s('late', 'stopped', 5 * 86400000, '/w/z', { endedAt: NOW, later: { kind: 'back' } }));
+  assert.ok(view.onlyIds(state, 'stopped').includes('late'));
+  assert.ok(!keys().includes('old-zed'));
+});
+
+test('the answers in a terminal become buttons', () => {
+  const s = (id, state, updatedAt, cwd) => ({ id, node: 'mac', vendor: 'codex', title: id, state, updatedAt, cwd, caps: {} });
+  const state = { tab: 'sessions', me: { role: 'local', node: 'mac' }, now: NOW, seen: {}, projects: [], sessions: [] };
   const asking = { ...s('ask', 'needs_you', NOW, '/w/a'), needs: { summary: 'x', since: NOW }, carrier: { kind: 'cmux', id: 'p' } };
   const page = view.renderMain({ ...state, sessions: [asking], selectedId: 'ask', screen: { id: 'ask', text: 'Run <b>?\n│ ❯ 1. Yes      │\n│   2. No, stop │' } });
   assert.match(page, /data-action="key"[^>]*data-val="1">1\. Yes</);

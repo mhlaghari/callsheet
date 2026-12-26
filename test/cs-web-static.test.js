@@ -77,7 +77,7 @@ test('style.css defines Arcade Pop + Cream tokens and 44px tap targets', () => {
   for (const token of ['#F2EBDA', '#FF4D2E', '#FFD23F', 'prefers-color-scheme: dark', 'min-height: 44px']) {
     assert.ok(css.includes(token), `style.css missing ${token}`);
   }
-  for (const cls of ['.needs-row', '.perm-card', '.perm-cmd', '.telemetry-strip', '.port-pill', '.diff-file', '.md-doc', '.preview-img']) {
+  for (const cls of ['.m-needs', '.perm-card', '.perm-cmd', '.telemetry-strip', '.port-pill', '.diff-file', '.md-doc', '.preview-img']) {
     assert.ok(css.includes(cls), `style.css missing ${cls}`);
   }
 });

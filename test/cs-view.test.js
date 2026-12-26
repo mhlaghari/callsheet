@@ -311,7 +311,7 @@ test('16. renderMain renders filter pills, nodeFilter, relative ages, and chat b
 
   const html = renderMain(baseState);
   assert.ok(html.includes('data-action="filter-node" data-val="pc"'));
-  assert.ok(html.includes('class="s-row st-needs needs-row selected"'));
+  assert.ok(html.includes('class="s-row k-needs selected"'));
   assert.ok(html.includes('class="s-time">3m</span>'));
   assert.ok(html.includes('class="vendor-tag v-codex"'));
   assert.ok(html.includes('class="badge badge-pc"'));
@@ -330,7 +330,7 @@ test('16. renderMain renders filter pills, nodeFilter, relative ages, and chat b
 
 test('17. sessions group under their project, worktrees included, with a start button per project', () => {
   const me = { role: 'local', node: 'mac' };
-  const session = (id, extra) => ({ id, node: 'mac', vendor: 'claude', title: id, state: 'idle', caps: { read: true }, ...extra });
+  const session = (id, extra) => ({ id, node: 'mac', vendor: 'claude', title: id, state: 'idle', updatedAt: Date.now(), caps: { read: true }, ...extra });
   const state = {
     tab: 'sessions', wide: true, me, selectedId: 'mac~claude-agents~a', panel: 'diff', diff: { files: [] },
     projects: [{ key: 'app', name: 'App', node: 'mac', root: '/work/app' }],
@@ -341,7 +341,7 @@ test('17. sessions group under their project, worktrees included, with a start b
     ],
   };
   const html = renderMain(state);
-  assert.deepEqual([...html.matchAll(/group-label">(?:<button[^>]*>|<span>)([^<]+)/g)].map((m) => m[1]), ['App', 'site']);
+  assert.deepEqual([...html.matchAll(/class="group-name"[^>]*>([^<]+)/g)].map((m) => m[1]), ['App', 'site']);
   assert.ok(html.includes('data-action="new-session" data-id="/work/app"'));
   assert.ok(html.includes('class="d-panel"'));
   assert.equal(composerModel(state).fork, true);
@@ -351,12 +351,12 @@ test('17. sessions group under their project, worktrees included, with a start b
   assert.equal(composerModel(phone).fork, false);
 });
 
-test('17a. busy projects come first, then the latest turn, and requests stay on top', () => {
+test('17a. at first the project with the latest news is on top', () => {
   const row = (title, state, updatedAt) => ({ id: title, node: 'mac', vendor: 'claude', title, state, updatedAt, cwd: `/w/${title.split('-')[0]}`, caps: {} });
   const html = renderMain({ tab: 'sessions', now: 100, sessions: [
     row('alpha-old', 'idle', 10), row('beta-old', 'idle', 20), row('beta-new', 'idle', 90), row('gamma-busy', 'working', 5), row('delta-ask', 'needs_you', 1),
   ] });
-  assert.deepEqual([...html.matchAll(/class="s-item" data-key="([^"]+)/g)].map((m) => m[1]), ['delta-ask', 'gamma-busy', 'beta-new', 'beta-old', 'alpha-old']);
+  assert.deepEqual([...html.matchAll(/class="s-item" data-key="([^"]+)/g)].map((m) => m[1]), ['beta-new', 'beta-old', 'alpha-old', 'gamma-busy', 'delta-ask']);
 });
 
 test('17b. replies render as Markdown, prompts as text, and tool calls fold into one step list', () => {

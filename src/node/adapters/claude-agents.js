@@ -34,6 +34,8 @@ function mapStatus(row, ts) {
   if (raw === 'idle') return { state: 'idle', needs: null };
   if (raw === 'done') return { state: 'done', needs: null };
   if (raw === 'failed') return { state: 'error', needs: null };
+  // Without a process there is no status. A background session then keeps its last `state`.
+  if (!raw && !row.pid && row.state) return { state: { done: 'done', failed: 'error' }[row.state] || 'stopped', needs: null };
   return { state: 'unknown', needs: null };
 }
 

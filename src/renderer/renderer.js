@@ -745,7 +745,7 @@ function syncCallsheetChrome() {
   if (!csApp || typeof csApp.getState !== 'function') return;
   const st = csApp.getState();
   markRail(st.tab);
-  const needsCount = window.CSView.needsYou(st.sessions).length;
+  const needsCount = window.CSView.onlyIds(st, 'needs').length;
   railBadge.hidden = needsCount === 0;
   setText(railBadge, String(needsCount));
   if (browserVisible && !browserStarted && !browserLoadError) renderBrowserSlot();

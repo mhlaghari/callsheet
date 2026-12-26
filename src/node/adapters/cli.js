@@ -186,6 +186,11 @@ function create({ home = os.homedir(), platform = process.platform, execFileFn =
     follower.follow(id, known.file);
     return readTranscript(known.file, { limit, parse: PARSE[known.vendor] });
   };
+  // Where a conversation is stored. Callsheet keeps it for agents that have stopped.
+  adapter.source = (id, saved) => {
+    if (saved && !files.has(id)) files.set(id, saved);
+    return files.get(id);
+  };
   adapter.start = async () => {};
   adapter.stop = async () => follower.stop();
   for (const method of ['send', 'approve', 'startSession']) {

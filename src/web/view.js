@@ -79,6 +79,7 @@
     const approve = Boolean(isPerm && session.caps && session.caps.approve && session.needs.requestId) && !nodeOffline;
     let reason = '';
     if (nodeOffline) reason = `${session.node} is offline`;
+    else if (session.state === 'stopped') reason = 'This agent has stopped. You can still read it.';
     else if (isPerm && !approve) reason = nodeObj && nodeObj.away ? 'Approve it in the terminal.' : 'Away is off: approve at the machine';
     else if (session.carrier?.kind === 'chatgpt') reason = 'This thread is open in the ChatGPT app. Reply there, or continue it here in a copy.';
     else if (!(session.caps && session.caps.send)) reason = 'This session runs in its own terminal, so it is read-only here.';
@@ -180,8 +181,13 @@
 
   // A worktree lives outside its project, so match on the main checkout.
   function projectOf(s, projects) {
+    if (s.group) { // a person put it there: the folders of that project count, not its own
+      const own = (projects || []).filter((x) => nameKey(x.group || x.name) === nameKey(s.group));
+      const p = own.find((x) => x.node === s.node) || own[0];
+      return { name: s.group, root: p?.root || '', key: p?.key, node: p?.node, pinned: own.some((x) => x.pinned) };
+    }
     const p = matchProject({ ...s, cwd: s.root || s.cwd }, projects);
-    return { name: p ? p.name : (baseName(s.root || s.cwd) || 'No folder'), root: p ? p.root : (s.root || s.cwd || ''), key: p?.key, node: p?.node, pinned: Boolean(p?.pinned) };
+    return { name: p?.group || (p ? p.name : (baseName(s.root || s.cwd) || 'No folder')), root: p ? p.root : (s.root || s.cwd || ''), key: p?.key, node: p?.node, pinned: Boolean(p?.pinned) };
   }
 
   // The herdr terminal a session runs in, when there is one.
@@ -199,6 +205,7 @@
     settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     snooze: '<circle cx="12" cy="12.5" r="8"/><path d="M12 8v5l3 2"/>',
+    folder: '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/>',
     back: '<path d="M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 12"/>',
   };
   const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -230,6 +237,8 @@
       (vendorKey(s.vendor) === 'claude' ? ['claude-agents', 'hooks'].includes(s.adapter) : vendorKey(s.vendor) === 'codex' && s.adapter === 'cli'));
   }
 
+  const canContinue = (s, me) => Boolean(s?.state === 'stopped' && me?.role === 'local' && me.node === s.node && ['claude', 'codex', 'opencode', 'agy'].includes(vendorKey(s.vendor)));
+
   function nodeBadge(node) {
     const n = String(node || '').toLowerCase();
     const cls = n === 'pc' ? 'badge-pc' : (n === 'mac' ? 'badge-mac' : '');
@@ -240,8 +249,8 @@
     return new Set([...(st.nodes || []).map((n) => n.name), ...(st.sessions || []).map((s) => s.node)].filter(Boolean));
   }
 
-  const STATE_LABEL = { needs_you: 'Needs you', working: 'Working', idle: 'Ready', done: 'Done', error: 'Failed' };
-  const stateClass = (s) => ({ needs_you: 'st-needs', working: 'st-working', idle: 'st-idle', error: 'st-error' }[s.state] || 'st-other');
+  const STATE_LABEL = { needs_you: 'Needs you', working: 'Working', idle: 'Idle', done: 'Idle', error: 'Failed', stopped: 'Stopped', unknown: 'No status' };
+  const stateClass = (s) => ({ needs_you: 'st-needs', working: 'st-working', idle: 'st-idle', error: 'st-error', stopped: 'st-stopped' }[s.state] || 'st-other');
 
   function extractTelemetry(t) {
     if (!t || typeof t !== 'object') return { runs: 0, pass: 0, fail: 0, quotas: '', battery: false };
@@ -415,6 +424,7 @@
     const branch = sel.branch ? `<span class="branch" title="${sel.worktree ? 'Isolated worktree' : 'Branch'}">${esc(sel.branch)}${sel.worktree ? ' · worktree' : ''}</span>` : '';
     const views = st.wide
       ? [['diff', 'Changes'], ['docs', 'Docs']].map(([id, lbl]) => `<button type="button" class="btn btn-sm${st.panel === id ? ' active' : ''}" data-action="panel" data-val="${id}" aria-pressed="${st.panel === id}">${lbl}</button>`).join('') : '';
+    const again = canContinue(sel, st.me) ? '<button type="button" class="btn btn-sm btn-primary" data-action="continue" title="Start the agent again with this conversation">Continue</button>' : '';
     const extras = renderPorts(sel.ports) +
       (terminal ? `<button type="button" class="btn btn-sm" data-action="open-terminal" data-id="${esc(terminal)}">Terminal</button>` : '') +
       (canMove(sel, st.me) ? '<button type="button" class="btn btn-sm" data-action="move" title="Run this session here instead of in its own terminal">Move to Callsheet</button>' : '') +
@@ -422,7 +432,7 @@
     return `<section class="d-main" data-key="${esc(sel.id)}"><div class="d-main-head"><button type="button" class="btn btn-sm back" data-action="back" aria-label="All sessions">‹</button><div class="d-main-head-info">` +
       `<div class="d-main-title"><span class="s-dot ${stateClass(sel)}" title="${esc(STATE_LABEL[sel.state] || sel.state)}"></span><span class="d-name">${esc(sel.title || proj.name)}</span></div>` +
       `<div class="d-main-path" title="${esc(sel.cwd || '')}"><span>${esc(proj.name)}</span>${branch}${vendorTag(sel.vendor)}${remoteTag(sel)}${machineNames(st).size > 1 ? nodeBadge(sel.node) : ''}</div></div>` +
-      `<div class="d-main-actions">${renderAway(sel)}${st.wide ? extras + views : extras && `<details class="more"><summary aria-label="More">⋯</summary><div>${extras}</div></details>`}</div></div>` +
+      `<div class="d-main-actions">${again}${renderAway(sel)}${st.wide ? extras + views : extras && `<details class="more"><summary aria-label="More">⋯</summary><div>${extras}</div></details>`}</div></div>` +
       (st.wide ? '' : renderSubnav('chat')) +
       `<div class="d-main-scroll">${renderMessages(st, sel)}${renderPermCard(sel, acts, st)}</div></section>`;
   }
@@ -431,7 +441,7 @@
   function renderAway(s) {
     const b = (action, name, label, tip) => `<button type="button" class="away-btn" data-action="${action}" data-id="${esc(s.id)}" title="${tip}" aria-label="${label}">${icon(name)}</button>`;
     if (putAway(s)) return b('wake', 'back', 'Bring back', 'Put this session back in the list');
-    return (s.state === 'working' ? '' : b('done', 'done', 'Done', 'Done. It comes back when something new happens.')) +
+    return b('group', 'folder', 'Move to a project', 'Move this session to another project') + (s.state === 'working' ? '' : b('done', 'done', 'Done', 'Done. It comes back when something new happens.')) +
       b('snooze', 'snooze', 'Snooze', 'Hide this session until later');
   }
 
@@ -448,8 +458,6 @@
     return `<div class="sub-head"><div class="d-main-head"><button type="button" class="btn btn-sm back" data-action="sub" data-val="${p ? 'project' : 'chat'}" aria-label="Back">‹</button><div class="d-main-title"><span class="d-name">${esc(p ? p.name : sel?.title || 'Session')}</span></div></div>${p ? '' : renderSubnav(st.tab)}</div>`;
   }
 
-  const BUCKET = { working: 0, idle: 1, error: 2 };
-
   const OLD = 2 * 24 * 3600000; // a quiet session folds away after this
 
   const until = (ts, now) => {
@@ -461,64 +469,125 @@
 
   const projectButton = (p, cls) => `<button type="button" class="${cls}" data-action="open-project" data-id="${esc(p.key)}" data-node="${esc(p.node)}" title="Open project page">${esc(p.name)}</button>`;
 
+  const nameKey = (name) => String(name).toLowerCase();
+  const isOld = (s, now) => putAway(s) || (s.state !== 'working' && s.state !== 'needs_you' && now - Math.max(Number(s.updatedAt) || 0, s.endedAt || 0) > OLD);
+  const lastAt = (rows) => Math.max(0, ...rows.map((s) => Number(s.updatedAt) || 0));
+
+  // One section for each project. A session has no other place in the list.
+  function sections(st, sessions) {
+    const groups = new Map();
+    const at = (p) => {
+      const key = nameKey(p.name);
+      if (!groups.has(key)) groups.set(key, { name: p.name, places: [], rows: [], pinned: false });
+      const g = groups.get(key);
+      if (p.key && !g.places.some((x) => x.key === p.key && x.node === p.node)) g.places.push(p);
+      g.pinned ||= Boolean(p.pinned);
+      return g;
+    };
+    for (const p of st.focus ? [] : st.projects || []) {
+      if (p.pinned && (!st.nodeFilter || st.nodeFilter === 'all' || st.nodeFilter === p.node)) at({ ...p, name: p.group || p.name });
+    }
+    for (const s of sessions) at(projectOf(s, st.projects)).rows.push(s);
+    return [...groups.values()];
+  }
+
+  // The order is made once and then kept: reading, answering and finishing do
+  // not move a row. New ones enter at the top. Quiet ones leave the order, so
+  // they come back at the top too.
+  function keepOrder(order, st) {
+    const now = st.now ?? Date.now();
+    const merge = (old, items) => {
+      const drop = new Set(items.filter((i) => i.quiet).map((i) => i.id));
+      const kept = (old || []).filter((id) => !drop.has(id));
+      const have = new Set(kept);
+      return [...items.filter((i) => !i.quiet && !have.has(i.id)).sort((a, b) => b.at - a.at || String(a.id).localeCompare(String(b.id))).map((i) => i.id), ...kept].slice(0, 600);
+    };
+    const all = st.sessions || [];
+    return {
+      projects: merge(order?.projects, sections({ ...st, focus: null, nodeFilter: 'all' }, all).map((g) => ({ id: nameKey(g.name), at: lastAt(g.rows), quiet: g.rows.every((s) => isOld(s, now)) }))),
+      rows: merge(order?.rows, all.map((s) => ({ id: s.id, at: Number(s.updatedAt) || 0, quiet: isOld(s, now) }))),
+    };
+  }
+
+  // What the person needs to know of a session, in one word and one mark.
+  const MARKS = {
+    needs: ['!', 'Needs you'], failed: ['!', 'Failed'], turn: ['', 'Your turn'], working: ['', 'Working'],
+    idle: ['', 'Idle'], stopped: ['', 'Stopped'], none: ['?', 'No status'],
+  };
+  function kindOf(s, turn) {
+    if (s.state === 'needs_you') return 'needs';
+    if (s.state === 'error') return 'failed';
+    if (s.state === 'working' || s.state === 'stopped') return s.state;
+    if (turn?.has(s.id)) return 'turn';
+    return s.state === 'unknown' && vendorKey(s.vendor) !== 'other' ? 'none' : 'idle';
+  }
+  const mark = (kind) => `<i class="mark m-${kind}" title="${MARKS[kind][1]}">${MARKS[kind][0]}</i>`;
+  const turnSet = (st) => new Set(yourTurn(st.sessions, st.seen, st.now ?? Date.now()).map((s) => s.id));
+
+  // The four questions above the list. A failure also needs the person.
+  const ONLY = [['needs', 'Needs you'], ['turn', 'Your turn'], ['working', 'Working'], ['stopped', 'Stopped']];
+  function onlyIds(st, kind) {
+    const turn = turnSet(st);
+    return (st.sessions || []).filter((s) => !putAway(s) && [kind, kind === 'needs' && 'failed'].includes(kindOf(s, turn))).map((s) => s.id);
+  }
+
   function renderQueue(st) {
     const nf = st.nodeFilter || 'all';
     const raw = Array.isArray(st.sessions) ? st.sessions : [];
     const all = nf === 'all' ? raw : raw.filter((s) => s.node === nf);
-    const ny = needsYou(all);
     const names = machineNames(st);
     const pills = [['all', 'All'], ...[...names].map((name) => [name, name === 'pc' ? 'PC' : name === 'mac' ? 'Mac' : name])].map(([k, lbl]) => (
       `<button type="button" class="filter-pill${nf === k ? ' active' : ''}" data-action="filter-node" data-val="${esc(k)}">${esc(lbl)}</button>`
     )).join('');
     const local = canStart(st.me);
     const now = st.now ?? Date.now();
+    const turn = turnSet(st);
+    const only = st.only && new Set(st.only.ids);
 
-    const row = (s, project, named) => {
-      const needs = s.state === 'needs_you';
-      const sub = needs && s.needs && (s.needs.summary || s.needs.fullCommand || s.needs.tool);
-      return `<div class="s-item" data-key="${esc(s.id)}"><button type="button" class="s-row ${stateClass(s)}${needs ? ' needs-row' : ''}${s.id === st.selectedId ? ' selected' : ''}" data-action="select-session" data-id="${esc(s.id)}">` +
-        `<span class="s-top"><span class="s-dot" title="${esc(STATE_LABEL[s.state] || s.state || '')}"></span><span class="s-proj">${esc(s.title || project)}</span><span class="s-time">${esc(s.later?.kind === 'snooze' ? until(s.later.until, now) : formatAge(s.updatedAt, s.elapsed, st.now))}</span></span>` +
-        `<span class="s-mid">${named ? `<span>${esc(project)}</span>` : ''}${vendorTag(s.vendor)}${remoteTag(s)}${s.worktree ? `<span class="branch">${esc(s.branch)}</span>` : ''}${names.size > 1 ? nodeBadge(s.node) : ''}</span>` +
+    const row = (s, project) => {
+      const kind = kindOf(s, turn);
+      const sub = s.state === 'needs_you' && s.needs && (s.needs.summary || s.needs.fullCommand || s.needs.tool);
+      const word = putAway(s) ? (s.later.kind === 'done' ? 'Done' : `Snoozed ${until(s.later.until, now)}`) : kind === 'idle' ? '' : MARKS[kind][1];
+      return `<div class="s-item" data-key="${esc(s.id)}"><button type="button" class="s-row k-${kind}${s.id === st.selectedId ? ' selected' : ''}" data-action="select-session" data-id="${esc(s.id)}">` +
+        `<span class="s-top">${mark(kind)}<span class="s-proj">${esc(s.title || project)}</span><span class="s-time">${esc(formatAge(s.updatedAt, s.elapsed, st.now))}</span></span>` +
+        `<span class="s-mid">${word ? `<b>${esc(word)}</b>` : ''}${vendorTag(s.vendor)}${remoteTag(s)}${s.worktree ? `<span class="branch">${esc(s.branch)}</span>` : ''}${names.size > 1 ? nodeBadge(s.node) : ''}</span>` +
         (sub ? `<span class="s-sub">${esc(sub)}</span>` : '') + `</button><span class="s-acts">${renderAway(s)}</span></div>`;
     };
     // A closed list, for what does not need you now.
     const fold = (key, label, rows, body) => (rows.length ? `<details class="fold" data-key="${esc(key)}"><summary>${label} <small>${rows.length}</small></summary>${body}</details>` : '');
+    const place = (list) => { const m = new Map((list || []).map((id, i) => [id, i])); return (id) => m.get(id) ?? m.size; };
+    const rowAt = place(st.order?.rows);
+    const groupAt = place(st.order?.projects);
 
-    const turn = yourTurn(all, st.seen, now);
-    const groups = new Map();
-    for (const p of st.focus ? [] : st.projects || []) {
-      if (p.pinned && (nf === 'all' || nf === p.node)) groups.set(p.name.toLowerCase(), { ...p, local: p.node === st.me?.node, rows: [] });
-    }
-    for (const s of all) {
-      if (s.state === 'needs_you' || putAway(s) || turn.includes(s)) continue;
-      const p = projectOf(s, st.projects);
-      const key = p.name.toLowerCase();
-      if (!groups.has(key)) groups.set(key, { ...p, local: s.node === st.me?.node, rows: [] });
-      groups.get(key).rows.push(s);
-    }
-    // Busy first, then the latest turn. Busy ones keep a fixed order, so live updates do not shuffle them.
-    const turnAt = (s) => (s.state === 'working' ? Infinity : Number(s.updatedAt) || 0);
-    const newest = (a, b) => (a === b ? 0 : b - a);
-    const latest = (g) => Math.max(0, ...g.rows.map(turnAt));
-    const isOld = (s) => s.state !== 'working' && s.id !== st.selectedId && now - (Number(s.updatedAt) || 0) > OLD;
-    const isQuiet = (g) => !g.pinned && g.rows.every(isOld);
     const groupHtml = (g) => {
-      g.rows.sort((a, b) => (BUCKET[a.state] ?? 3) - (BUCKET[b.state] ?? 3) || newest(turnAt(a), turnAt(b)) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)));
-      const add = local && g.local && g.root
-        ? `<button type="button" class="group-add" data-action="new-session" data-id="${esc(g.root)}" title="New session in ${esc(g.name)}" aria-label="New session in ${esc(g.name)}">+</button>` : '';
-      const old = isQuiet(g) ? [] : g.rows.filter(isOld);
+      const key = nameKey(g.name);
+      const closed = !only && (st.folded || []).includes(key);
+      g.rows.sort((a, b) => rowAt(a.id) - rowAt(b.id) || b.updatedAt - a.updatedAt || String(a.id).localeCompare(String(b.id)));
+      const home = g.places.find((p) => p.node === st.me?.node) || g.places[0];
+      const start = local && home?.node === st.me?.node
+        ? `<button type="button" class="group-add" data-action="new-session" data-id="${esc(home.root)}" title="New session in ${esc(home.name)}" aria-label="New session in ${esc(home.name)}">+</button>` : '';
+      const old = only || isQuiet(g) ? [] : g.rows.filter((s) => isOld(s, now));
       const list = (rows) => rows.map((s) => row(s, g.name)).join('');
-      return `<section class="group" data-key="p-${esc(g.name)}"><div class="group-label">${g.key ? projectButton(g, 'group-name') : `<span>${esc(g.name)}</span>`}${g.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${add}</div>${list(g.rows.filter((s) => !old.includes(s)))}${fold(`old-${g.name}`, 'Older', old, list(old))}</section>`;
+      const kinds = g.rows.filter((s) => !putAway(s)).map((s) => kindOf(s, turn));
+      const counts = closed ? ['needs', 'failed', 'turn', 'working'].map((k) => { const n = kinds.filter((x) => x === k).length; return n ? `<span class="count" title="${n} ${MARKS[k][1]}">${mark(k)}${n}</span>` : ''; }).join('') || `<span class="count">${g.rows.length}</span>` : '';
+      const title = !home ? `<span class="group-name">${esc(g.name)}</span>`
+        : g.places.length > 1 ? `<button type="button" class="group-name" data-action="open-group" data-id="${esc(g.name)}" title="Open the ${g.places.length} folders of this project">${esc(g.name)}</button>` : projectButton({ ...home, name: g.name }, 'group-name');
+      return `<section class="group" data-key="p-${esc(key)}"><div class="group-label">${only ? '' : `<button type="button" class="group-fold" data-action="fold" data-id="${esc(key)}" aria-expanded="${!closed}" aria-label="${closed ? 'Show' : 'Hide'} the sessions of ${esc(g.name)}">›</button>`}${title}${g.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${counts}${start}</div>` +
+        (closed ? '' : list(g.rows.filter((s) => !old.includes(s))) + fold(`old-${key}`, old.some(putAway) ? 'Older and done' : 'Older', old, list(old))) + '</section>';
     };
-    const sorted = [...groups.values()].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || newest(latest(a), latest(b)) || a.name.localeCompare(b.name));
+    const isQuiet = (g) => !only && !g.pinned && g.rows.every((s) => isOld(s, now));
+    const sorted = sections(st, only ? all.filter((s) => only.has(s.id)) : all).filter((g) => !only || g.rows.length)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || groupAt(nameKey(a.name)) - groupAt(nameKey(b.name)) || lastAt(b.rows) - lastAt(a.rows) || a.name.localeCompare(b.name));
     const quiet = sorted.filter(isQuiet);
-    const named = (rows) => rows.map((s) => row(s, projectOf(s, st.projects).name, true)).join('');
-    const kept = (kind) => all.filter((s) => putAway(s) && s.later.kind === kind).sort((a, b) => (a.later.until || Infinity) - (b.later.until || Infinity) || b.updatedAt - a.updatedAt);
-    const projects = sorted.filter((g) => !isQuiet(g)).map(groupHtml).join('') +
-      fold('quiet', 'Quiet projects', quiet, quiet.map(groupHtml).join('')) +
-      fold('snoozed', 'Snoozed', kept('snooze'), named(kept('snooze'))) + fold('done', 'Done', kept('done'), named(kept('done')));
-    const urgent = ny.length ? `<section class="group group-urgent" data-key="needs"><div class="group-label urgent"><span>Needs You (${ny.length})</span><button type="button" class="next-need" data-action="next-need" title="Next request (${esc(st.mod || '⌘')}⇧U)">Next</button></div>${named(ny)}</section>` : '';
-    const waiting = turn.length ? `<section class="group" data-key="turn"><div class="group-label turn"><span>Your turn (${turn.length})</span><button type="button" class="next-need" data-action="seen-all" title="Move these back to their projects">Clear</button></div>${named(turn)}</section>` : '';
+    const tiles = ONLY.map(([kind, label]) => {
+      const n = onlyIds({ ...st, sessions: all }, kind).length;
+      const on = st.only?.kind === kind;
+      return `<button type="button" class="tile${n ? '' : ' none'}" data-action="only" data-val="${kind}" aria-pressed="${on}" title="${on ? 'Show all sessions' : `Show only: ${label}`}"><span>${mark(kind)}${n}</span><small>${label}</small></button>`;
+    }).join('');
+    const nothing = only ? `<div class="empty">${{ needs: 'No agent needs you.', turn: 'You have read everything.', working: 'No agent is working.', stopped: 'No agent has stopped.' }[st.only.kind]}</div>` : '<div class="empty">No agents running.</div>';
+    const listHead = only
+      ? `<div class="list-head"><span>${ONLY.find(([k]) => k === st.only.kind)[1]}</span>${st.only.kind === 'turn' && sorted.length ? '<button type="button" class="next-need" data-action="seen-all">Mark all as read</button>' : ''}<button type="button" class="next-need" data-action="only" data-val="${st.only.kind}">Show all</button></div>`
+      : sorted.length > 1 ? '<div class="list-head"><span>Projects</span><button type="button" class="next-need" data-action="sort" title="Put the projects and sessions with the latest news first">Newest first</button></div>' : '';
 
     return `<aside class="d-sidebar"><div class="d-side-head"><div class="side-title">` +
       (st.wide ? '<strong class="wordmark">CALLSHEET</strong>' : '') +
@@ -526,8 +595,10 @@
       (st.wide ? `<button type="button" class="side-search" data-action="palette-open"><span>Search</span><kbd>${esc(st.shortcut || '⌘K')}</kbd></button>` +
         (st.desktop ? '' : '<button type="button" class="side-projects" data-action="tab" data-val="projects">Projects</button>') : '') +
       (st.focus ? `<button type="button" class="focus-exit" data-action="focus" title="Show all sessions">Only ${esc(st.focus.name)} <span>Show all</span></button>` : '') +
+      `<div class="tiles" role="group" aria-label="Show only">${tiles}</div>` +
       `<div class="filter-pills" ${names.size < 2 ? 'hidden' : ''} role="group" aria-label="Filter by machine">${pills}</div></div>` +
-      `<div class="d-side-list">${urgent}${waiting}${projects}${all.length || st.loaded === false ? '' : '<div class="empty">No agents running.</div>'}</div></aside>`;
+      `<div class="d-side-list">${listHead}${sorted.filter((g) => !isQuiet(g)).map(groupHtml).join('')}${fold('quiet', 'Quiet projects', quiet, quiet.map(groupHtml).join(''))}` +
+      `${sorted.length || st.loaded === false ? '' : nothing}</div></aside>`;
   }
 
   const DIFF_SOURCES = [
@@ -633,7 +704,7 @@
     return `<i class="mono mono-${hue}" aria-hidden="true">${esc(letters.toUpperCase())}</i>`;
   }
 
-  const inProject = (p, st) => (st.sessions || []).filter((s) => { const q = projectOf(s, st.projects); return q.key === p.key && q.node === p.node; });
+  const inProject = (p, st) => (st.sessions || []).filter((s) => { const q = projectOf(s, st.projects); return s.group ? nameKey(s.group) === nameKey(p.group || p.name) : q.key === p.key && q.node === p.node; });
   const changesText = (git) => [git?.changes ? `${git.changes} unsaved` : '', git?.ahead ? `${git.ahead} to push` : ''].filter(Boolean).join(' · ');
 
   // Every project an agent worked in, the ones that wait for you first.
@@ -642,28 +713,43 @@
     const turn = new Set(yourTurn(st.sessions, st.seen, now).map((s) => s.id));
     const many = new Set((st.projects || []).map((p) => p?.node)).size > 1;
     const needle = String(st.projectQuery || '').trim().toLowerCase();
-    const items = (st.projects || []).filter((p) => p && !p.card?.holds && (!needle || `${p.name} ${p.card?.about || ''}`.toLowerCase().includes(needle))).map((p) => {
+    const items = (st.projects || []).filter((p) => p && !p.card?.holds && (!needle || `${p.name} ${p.group || ''} ${p.card?.about || ''}`.toLowerCase().includes(needle))).map((p) => {
       const own = inProject(p, st);
       const live = own.filter((s) => !putAway(s));
-      const count = { needs: needsYou(live).length, turn: live.filter((s) => turn.has(s.id)).length, working: live.filter((s) => s.state === 'working').length };
+      const count = { needs: live.filter((s) => s.state === 'needs_you' || s.state === 'error').length, turn: live.filter((s) => turn.has(s.id)).length, working: live.filter((s) => s.state === 'working').length };
       const at = Math.max(p.card?.at || p.lastOpenedAt || 0, ...own.map((s) => Number(s.updatedAt) || 0));
       const rank = count.needs ? 0 : count.turn ? 1 : count.working ? 2 : p.archived ? 5 : now - at < 7 * 24 * 3600000 ? 3 : 4;
       return { p, at, rank, count };
     }).sort((a, b) => a.rank - b.rank || Number(Boolean(b.p.pinned)) - Number(Boolean(a.p.pinned)) || b.at - a.at || a.p.name.localeCompare(b.p.name));
 
+    // Folders put together are one card. It opens the list of its folders.
+    const together = new Map();
+    const keyOf = (p) => nameKey(p.group || p.name);
+    const grouped = new Set(needle ? [] : items.filter((i) => i.p.group).map((i) => keyOf(i.p)));
+    for (const i of items) if (grouped.has(keyOf(i.p))) together.set(keyOf(i.p), [...(together.get(keyOf(i.p)) || []), i]);
+    const own = items.filter((i) => !together.has(keyOf(i.p)) || together.get(keyOf(i.p))[0] === i);
+
     const card = ({ p, at, count }) => {
+      const parts = together.get(keyOf(p));
+      if (parts) {
+        const ids = new Map(parts.flatMap((i) => inProject(i.p, st)).filter((s) => !putAway(s)).map((s) => [s.id, s]));
+        const live = [...ids.values()];
+        count = { needs: live.filter((s) => s.state === 'needs_you' || s.state === 'error').length, turn: live.filter((s) => turn.has(s.id)).length, working: live.filter((s) => s.state === 'working').length };
+        at = Math.max(...parts.map((i) => i.at));
+      }
       const c = p.card || {};
       const chip = (n, cls, label) => (n ? `<span class="chip ${cls}"><i class="s-dot"></i>${n} ${label}</span>` : '');
       const text = c.next || c.last?.answer || c.about;
-      return `<button type="button" class="proj-card" data-key="${esc(p.node)}-${esc(p.key)}" data-action="open-project" data-id="${esc(p.key)}" data-node="${esc(p.node)}" title="${esc(c.about || p.root)}">` +
-        `<span class="proj-top">${monogram(p.name)}<strong>${esc(p.name)}</strong>${p.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${many ? nodeBadge(p.node) : ''}<small>${esc(at ? formatAge(at, '', now) : '')}</small></span>` +
+      const name = parts ? p.group || p.name : p.name;
+      return `<button type="button" class="proj-card" data-key="${parts ? 'group' : esc(p.node)}-${esc(parts ? name : p.key)}" ${parts ? `data-action="open-group" data-id="${esc(name)}"` : `data-action="open-project" data-id="${esc(p.key)}" data-node="${esc(p.node)}"`} title="${esc(parts ? parts.map((i) => i.p.name).join(', ') : c.about || p.root)}">` +
+        `<span class="proj-top">${monogram(name)}<strong>${esc(name)}</strong>${p.pinned ? '<span class="pinned" title="Pinned">●</span>' : ''}${parts ? `<span class="badge">${parts.length} folder${parts.length > 1 ? 's' : ''}</span>` : many ? nodeBadge(p.node) : ''}<small>${esc(at ? formatAge(at, '', now) : '')}</small></span>` +
         `<span class="proj-next">${text ? `<b>${c.next ? 'Next' : c.last?.answer ? 'Last' : 'About'}</b> ${esc(text)}` : ''}</span>` +
         `<span class="proj-foot"><span class="chips">${chip(count.needs, 'st-needs', count.needs === 1 ? 'needs you' : 'need you')}${chip(count.turn, 'st-turn', 'your turn')}${chip(count.working, 'st-working', 'working')}` +
         `${changesText(c.git) ? `<span class="chip">${esc(changesText(c.git))}</span>` : ''}</span>${renderActivity(c.days)}</span></button>`;
     };
     // What needs you comes first inside `Now`. The coloured marks say why.
     const groups = [['Now', 0, 2], ['This week', 3, 3], ['Earlier', 4, 4], ['Archived', 5, 5]].map(([title, from, to]) => {
-      const rows = items.filter((i) => i.rank >= from && i.rank <= to);
+      const rows = own.filter((i) => i.rank >= from && i.rank <= to);
       if (!rows.length) return '';
       const grid = `<div class="proj-grid">${rows.map(card).join('')}</div>`;
       const head = `${title} <small>${rows.length}</small>`;
@@ -702,7 +788,7 @@
     const toggle = (action, on, yes, no) => `<button type="button" class="btn btn-sm${on ? ' active' : ''}" data-action="${action}" aria-pressed="${Boolean(on)}">${on ? yes : no}</button>`;
     return `<section class="d-main" data-key="home-${esc(p.node)}-${esc(p.key)}"><div class="d-main-head"><button type="button" class="btn btn-sm home-back" data-action="back" aria-label="All projects">‹</button>${monogram(p.name)}<div class="d-main-head-info">` +
       `<div class="d-main-title"><span class="d-name">${esc(p.name)}</span></div><div class="d-main-path" title="${esc(p.root)}"><span>${esc(p.root)}</span>${machineNames(st).size > 1 ? nodeBadge(p.node) : ''}</div></div>` +
-      `<div class="d-main-actions">${toggle('pin', p.pinned, 'Pinned', 'Pin')}${toggle('archive', p.archived, 'Archived', 'Archive')}` +
+      `<div class="d-main-actions"><button type="button" class="btn btn-sm" data-action="group-project" title="Put this folder together with others under one project">${p.group ? `In ${esc(p.group)}` : 'Combine'}</button>${toggle('pin', p.pinned, 'Pinned', 'Pin')}${toggle('archive', p.archived, 'Archived', 'Archive')}` +
       (here ? `<button type="button" class="btn btn-sm btn-primary" data-action="new-session" data-id="${esc(p.root)}" data-node="${esc(p.node)}">New session</button>` : '') +
       `</div></div><div class="d-main-scroll"><div class="home">${c.about ? `<p class="home-about">${esc(c.about)}</p>` : ''}<div class="home-main">${main}${loading}</div><div class="home-side">${side}</div></div></div></section>`;
   }
@@ -758,7 +844,7 @@
 
   function renderTabbar(state) {
     const st = state || {};
-    const count = needsYou(st.sessions).length;
+    const count = onlyIds(st, 'needs').length;
     const on = st.tab === 'projects' ? 'projects' : 'sessions';
     const tab = (id, name, label, attrs, n) => `<button type="button" class="tab${on === id ? ' active' : ''}" ${attrs}>${icon(name)}<span>${label}</span>${n ? `<b class="tab-count">${n}</b>` : ''}</button>`;
     return tab('sessions', 'agents', 'Agents', 'data-action="tab" data-val="sessions"', count) +
@@ -768,6 +854,6 @@
       tab('settings', 'settings', 'Settings', 'data-action="settings"');
   }
 
-  const api = { putAway, esc, errorText, canStart, hasScreen, needsYou, yourTurn, ready, matchProject, mergeProjects, projectOf, terminalOf, actionsFor, composerModel, renderTop, renderMain, renderQueue, renderSessionDetail, renderPalette, renderResults, renderTabbar };
+  const api = { keepOrder, onlyIds, canContinue, putAway, esc, errorText, canStart, hasScreen, needsYou, yourTurn, ready, matchProject, mergeProjects, projectOf, terminalOf, actionsFor, composerModel, renderTop, renderMain, renderQueue, renderSessionDetail, renderPalette, renderResults, renderTabbar };
   if (typeof module === 'object') module.exports = api; else window.CSView = api;
 })();

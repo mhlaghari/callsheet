@@ -6,6 +6,7 @@ const STATES = Object.freeze([
   'idle',
   'done',
   'error',
+  'stopped', // the program is gone; the conversation can be read
   'unknown',
 ]);
 
