@@ -2,11 +2,28 @@
 
 The state of the project for the next session. Keep it short and current.
 
+## To do on a linked Windows computer
+
+For the agent there, when its owner asks for it:
+
+1. Check that this folder has no uncommitted changes. Then run `git pull` on
+   `main` and `npm install`.
+2. Restart Callsheet: its window, and the service with the pid in
+   `~/.stuntman/callsheet/node.json`. Start it with the owner's normal settings.
+   Do not close terminals or agent sessions.
+3. Open **Projects** at once. The first scan may take some seconds. During the
+   scan, the session list must still answer. Report how long both took.
+4. Check that project cards show activity bars.
+
+Do not type into real sessions, change security settings, or use administrator
+rights. Report the result to the owner. Remove this section when it is done.
+
 ## 2026-12-26: Done and Snooze, Projects page, phone app
 
-Branch `feat/organize`. Checked in a real window and a phone-sized browser with
-simulated agents. **Not checked:** a real iPhone, a real notification, and a
-reply to a background session on Windows.
+On `main`. Checked in a real window and a phone-sized browser with
+simulated agents. **Not checked:** a real iPhone and a real notification. A reply
+to a throwaway background session on Windows arrived complete, with one line and
+with two.
 
 - **Done and Snooze:** `src/node/later.js` keeps the list in `later.json` on the
   computer you look at. It compares with the session's own time, because the
@@ -15,7 +32,8 @@ reply to a background session on Windows.
   state and 14 days of activity. Git makes a scan take seconds with many
   repositories, so the route answers after 2 seconds with the saved cards and
   sends `project.upsert` when the scan ends. A linked computer must answer
-  within 4 seconds.
+  within 4 seconds. On Windows the first scan after a start took 13 seconds with
+  38 projects, because each new folder waits for Git; later scans take 2.
 - **Phone app:** `src/web/phone.js`, `sw.js`, icons made from `icon.svg`. The
   service worker stores the page files only, never conversations.
 - **Notifications:** `src/node/push.js`, Web Push without a library. Checked
@@ -27,8 +45,7 @@ reply to a background session on Windows.
 - **Background sessions on Windows** (`kind: "bg"`) now get the reply box. The
   helper is the same as for an ordinary terminal.
 
-Next step: try the phone app and one notification on a real iPhone, and a reply
-to a throwaway background session on Windows.
+Next step: try the phone app and one notification on a real iPhone.
 
 ## 2026-12-25: reply to Claude in an ordinary Windows terminal
 

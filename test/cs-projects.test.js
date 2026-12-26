@@ -306,3 +306,13 @@ test('a slow scan does not hold up the list, and is announced when it ends', asy
   finish();
   assert.deepEqual(await told, { type: 'project.upsert' });
 });
+
+test('a fresh list asks linked computers to scan too', async () => {
+  const { handler } = routes.find((r) => r.path === '/v1/projects');
+  const asked = [];
+  const peers = { aggregate: async (kind, local, extra) => { asked.push(extra.fresh); return local; } };
+  const ctx = { node: 'mac', peers, projects: { list: () => [] } };
+  await handler({ ctx, query: { scope: 'all', fresh: '1' } });
+  await handler({ ctx, query: { scope: 'all' } });
+  assert.deepEqual(asked, ['1', undefined]);
+});

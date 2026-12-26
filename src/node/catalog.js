@@ -119,6 +119,8 @@ function createCatalog({ projects, home = os.homedir(), since = Date.now() - 30 
 
     const byRoot = new Map();
     for (const talk of talks) {
+      // The first lookup of a folder waits for Git. Let other requests in between.
+      await new Promise(setImmediate);
       let project;
       try { project = projects.ensure(talk.cwd); } catch { continue; } // the folder is gone, or is the home folder
       if (!byRoot.has(project.root)) byRoot.set(project.root, []);

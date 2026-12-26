@@ -66,3 +66,17 @@ test('folders of tools and headless workers are ignored', () => {
 test('the description skips headings, link lists and text that tools insert', () => {
   assert.equal(firstParagraph('---\na: b\n---\n# T\n\n<claude-mem-context>\n\nsome words that a tool put here\n\n</claude-mem-context>\n\n[One page](a) | [Another long page](b)\n\nRun this from the root folder now.\n\nA real description of the thing.'), 'A real description of the thing.');
 });
+
+test('slow folder lookups let other requests in between', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-catalog-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  for (const name of ['a', 'b', 'c']) {
+    fs.mkdirSync(path.join(home, '.claude/projects', name), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude/projects', name, 's.jsonl'), JSON.stringify({ cwd: `/work/${name}` }) + '\n');
+  }
+  let looked = 0;
+  const between = [];
+  const projects = { list: () => [], ensure: (root) => { looked += 1; setImmediate(() => between.push(looked)); return { root }; } };
+  await createCatalog({ projects, home, ignore: { folder: /^$/, sessions: /^$/ } }).refresh();
+  assert.deepEqual(between.slice(0, 2), [1, 2]); // after each lookup, not after all three
+});

@@ -35,7 +35,7 @@ const routes = [
         nodes: [{ name: ctx.node, ok: true, stale: false }],
       };
       if (query && query.scope === 'all' && ctx.peers) {
-        return { status: 200, json: await ctx.peers.aggregate('projects', payload) };
+        return { status: 200, json: await ctx.peers.aggregate('projects', payload, { fresh: query.fresh }) };
       }
       return { status: 200, json: payload };
     },
